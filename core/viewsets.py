@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
+from .filters import apply_filters, apply_ordering
 from .models import CollectionCard, Deck, DeckCard, Game, WishlistItem
 from .serializers import (CollectionCardSerializer, DeckCardSerializer, DeckSerializer, GameSerializer,
                           WishlistItemSerializer)
@@ -24,14 +25,13 @@ class OwnedViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = self.queryset.filter(**{self.owner_path: self.request.user})
         params = self.request.query_params
-        game = params.get("game_id")
-        if game:
-            qs = qs.filter(**{self.game_path: game})
-        elif self.game_required and self.action in ("list", "by_card"):
+        if self.action == "by_card" and not params.get("game_id") and self.game_required:
             raise ValidationError({"game_id": "Required"})
-        if params.get("card_id"):
-            qs = qs.filter(card_id=params["card_id"])
-        return qs
+        if self.game_path != "game" and params.get("game_id"):  # DeckCard: Spiel steckt im Deck
+            qs = qs.filter(**{self.game_path: params["game_id"]})
+        fields = set(self.get_serializer().fields)
+        qs = apply_filters(qs, params, fields, skip={"game_id"} if self.game_path != "game" else set())
+        return apply_ordering(qs, params, fields)
 
     def owner_kwargs(self):
         return {"user": self.request.user}
@@ -103,11 +103,6 @@ class DeckCardViewSet(OwnedViewSet):
 
     def owner_kwargs(self):
         return {}
-
-    def get_queryset(self):
-        qs = super().get_queryset()
-        decks = self.request.query_params.get("deck_id")  # eine oder mehrere IDs, kommagetrennt (wie .in('deck_id', ids))
-        return qs.filter(deck__in=decks.split(",")) if decks else qs
 
 
 class GameViewSet(viewsets.ReadOnlyModelViewSet):

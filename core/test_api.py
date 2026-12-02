@@ -59,10 +59,10 @@ def test_foreign_id_is_404_and_untouched(api, game, other):
     assert row.quantity == 5
 
 
-def test_list_requires_game_and_is_scoped(api, game, me, other):
+def test_list_is_scoped_to_owner(api, game, me, other):
     CollectionCard.objects.create(user=me, game=game, card_id="mine")
     CollectionCard.objects.create(user=other, game=game, card_id="theirs")
-    assert api.get("/api/collection-cards/").status_code == 400
+    assert [c["card_id"] for c in api.get("/api/collection-cards/").json()["results"]] == ["mine"]  # game_id optional
     r = api.get(f"/api/collection-cards/?game_id={game.id}").json()
     assert [c["card_id"] for c in r["results"]] == ["mine"] and r["results"][0]["user_id"] == str(me.id) and "user" not in r["results"][0]
 
@@ -111,7 +111,7 @@ def test_deck_cards_only_on_own_decks(api, game, me, other):
     theirs = Deck.objects.create(user=other, game=game, name="t")
     assert api.put(f"/api/deck-cards/{uuid.uuid4()}/", {"deck_id": str(mine.id), "card_id": "a"}, format="json").status_code == 201
     assert api.put(f"/api/deck-cards/{uuid.uuid4()}/", {"deck_id": str(theirs.id), "card_id": "a"}, format="json").status_code == 400
-    assert api.get(f"/api/deck-cards/?deck_id={mine.id},{theirs.id}").json()["count"] == 1
+    assert api.get(f"/api/deck-cards/?deck_id__in={mine.id}&deck_id__in={theirs.id}").json()["count"] == 1
 
 
 def test_delete_deck_cascades_and_me_delete(api, game, me):
@@ -171,3 +171,15 @@ def test_secret_is_encrypted_allowlisted_and_never_returned(api, me):
 def test_secrets_are_per_user(api, other):
     api.put("/me/secrets/gemini_api_key/", {"value": "mine"}, format="json")
     assert client_for(other).get("/me/secrets/gemini_api_key/").json() == {"exists": False}
+
+
+def test_postgrest_style_filters_on_own_tables(api, game, me):
+    CollectionCard.objects.create(user=me, game=game, card_id="a", foil=True, set_code=None, quantity=2)
+    CollectionCard.objects.create(user=me, game=game, card_id="b", foil=False, set_code="m10", quantity=1)
+    ids = lambda q: sorted(c["card_id"] for c in api.get(f"/api/collection-cards/?{q}").json()["results"])
+    assert ids("foil=true") == ["a"] and ids("set_code__isnull=true") == ["a"] and ids("set_code__isnull=false") == ["b"]
+    assert ids("card_id__in=a&card_id__in=b") == ["a", "b"]
+    first = api.get("/api/collection-cards/?ordering=-card_id").json()["results"][0]
+    assert first["card_id"] == "b"
+    assert api.get("/api/collection-cards/?bogus=1").status_code == 400
+    assert api.get("/api/collection-cards/?quantity=abc").status_code == 400

@@ -9,9 +9,8 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from .filters import apply_filters, apply_ordering
 from .models import ScryfallCard, YgoCard, YgoPrintCode
-
-LOOKUPS = {"in", "istartswith", "icontains", "isnull"}
 
 
 def _serializer(model_, field_names, **overrides):
@@ -38,36 +37,11 @@ class CardViewSet(viewsets.ReadOnlyModelViewSet):
 
     filter_fields: set = set()
     default_ordering: str = "pk"
-    RESERVED = {"limit", "offset", "ordering", "format"}
+    alias = {"def": "defense"}  # "def" ist in Python ein Keyword
 
     def get_queryset(self):
-        qs, params = self.queryset.all(), self.request.query_params
-        for key in params:
-            if key in self.RESERVED:
-                continue
-            field, _, lookup = key.partition("__")
-            if field not in self.filter_fields or (lookup and lookup not in LOOKUPS):
-                raise ValidationError({key: "Unbekannter Filter."})
-            if lookup == "in":
-                value = params.getlist(key)
-            elif lookup == "isnull":
-                value = params[key].lower() == "true"
-            else:
-                value = params[key]
-            try:
-                qs = qs.filter(**{self.model_field(key): value})
-            except (ValueError, TypeError):
-                raise ValidationError({key: "Ungültiger Wert."})
-        ordering = params.get("ordering", self.default_ordering)
-        if ordering.lstrip("-") not in self.filter_fields | {"pk"}:
-            raise ValidationError({"ordering": "Unbekanntes Feld."})
-        return qs.order_by(self.model_field(ordering), "pk")
-
-    @staticmethod
-    def model_field(key):  # API-Name -> Model-Feld ("def" ist in Python ein Keyword)
-        head, _, rest = key.partition("__")
-        neg = "-" if head.startswith("-") else ""
-        return neg + {"def": "defense"}.get(head.lstrip("-"), head.lstrip("-")) + (f"__{rest}" if rest else "")
+        qs = apply_filters(self.queryset.all(), self.request.query_params, self.filter_fields, self.alias)
+        return apply_ordering(qs, self.request.query_params, self.filter_fields, self.alias, self.default_ordering)
 
 
 class ScryfallCardViewSet(CardViewSet):
