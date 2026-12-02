@@ -262,7 +262,7 @@ class RefreshToken(models.Model):
 
 
 class JobRun(models.Model):
-    """Letzter Lauf je Scheduler-Job (core/jobs.py)."""
+    """Last run per scheduler job (core/jobs.py)."""
 
     name = models.CharField(max_length=40, primary_key=True)
     last_started = models.DateTimeField(null=True, blank=True)

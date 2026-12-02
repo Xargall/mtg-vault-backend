@@ -4,9 +4,9 @@ Collected 2026-12-02. Tick items off when done; add new items here.
 
 ## Proxies (phase 10)
 - [ ] Moxfield live (search + single deck): needs `MOXFIELD_USER_AGENT` in `.env`; also check that the UA appears in no response/log
-- [ ] Scryfall bulk download live (`/api/proxy/scryfall-bulk/...`): size, streaming, no Content-Disposition, Safari/iOS fetch
+- [x] Scryfall bulk download live (`/api/proxy/scryfall-bulk/...`): size, streaming, no Content-Disposition, Safari/iOS fetch — 2026-12-02 backend/curl: 81 MB streamed in ~1 s, no Content-Disposition, immutable cache header, 401 without login, traversal rejected; Safari/iOS fetch and the browser path are still open
 - [ ] Gemini with a real image and a real key (user key from `UserSecret` and the shared fallback), all three games (mtg/yugioh/pokemon)
-- [ ] MTGO: check the event detail page live as soon as the listing page shows "challenge" events again (currently only leagues/last chance)
+- [x] MTGO: check the event detail page live as soon as the listing page shows "challenge" events again (currently only leagues/last chance) — 2026-12-02: listing shows challenge events again, event detail returns 32 decks
 - [ ] Moxfield rate limit (≤1 req/s) across several gunicorn workers (currently per process only)
 - [ ] Gemini throttle (30/min) and image size limit under real load
 
@@ -22,7 +22,7 @@ Collected 2026-12-02. Tick items off when done; add new items here.
 - [ ] Actually restore a backup (`pg_restore` into a fresh DB, then check sign-in + data); also copy backups to another medium
 - [ ] `reconcile` job with `SUPABASE_PAT` set in the scheduler container (currently skipped)
 - [ ] Scryfall sync: provoke the abort behavior with an incomplete source (90 % delete guard) using real data
-- [ ] Check guest cleanup with real guest accounts incl. data (cascade) and token cleanup after expiry
+- [x] Check guest cleanup with real guest accounts incl. data (cascade) and token cleanup after expiry — 2026-12-02: 6 aged guests with cards/decks/refresh tokens removed by cascade, real user and 3,406 rows untouched; token cleanup removes only tokens expired >1 day
 - [ ] Gemini key in the backup: only present after saving again, verify the restore
 - [ ] Avatars in the browser through the real app: upload, display via `<img>` (CORS/origin, HTTPS), cache busting with `?v=`; restore the media archive; remove the test avatar `avatar.jpg` in the Supabase bucket (user)
 
