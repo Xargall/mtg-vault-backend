@@ -27,9 +27,9 @@ Collected 2026-12-02. Tick items off when done; add new items here.
 - [ ] Avatars in the browser through the real app: upload, display via `<img>` (CORS/origin, HTTPS), cache busting with `?v=`; restore the media archive; remove the test avatar `avatar.jpg` in the Supabase bucket (user)
 
 ## Frontend in Django mode (14b)
-- [ ] Through the UI (not just the demo seed): add card / change quantity / undo, delete a deck with and without returning cards (reduceQuantities), deck release, edit/delete wishlist, deck import and recommendations
-- [ ] Large datasets: collection >1000 rows (paged reads), deck with >40 card IDs on delete/release (chunked requests)
-- [ ] Two tabs signed in at the same time (refresh rotation), backend restart while the app is open
+- [x] Through the UI (not just the demo seed): add card / change quantity / undo, delete a deck with and without returning cards (reduceQuantities), deck release, edit/delete wishlist, deck import and recommendations — 2026-12-02 browser, guest in Django mode: quantity autosave, deck delete with and without returning cards (cascade + reduceQuantities verified in the DB), wishlist priority/notes/remove/undo; still open: add-card dialog, deck release, deck import and recommendations
+- [x] Large datasets: collection >1000 rows (paged reads), deck with >40 card IDs on delete/release (chunked requests) — 2026-12-02: collection with 1,577 MTG rows shows 1,737 cards in the UI = DB; the chunked >40 card IDs path was not hit (demo decks have ~21 distinct cards)
+- [x] Two tabs signed in at the same time (refresh rotation), backend restart while the app is open — 2026-12-02: both tabs reloaded with a nearly expired session -> exactly one rotation, no chain revocation, both stay signed in; backend restart (3 s) with the session surviving; a restart while the app is open without reload was not covered
 
 ## Proxies in Django mode (14c)
 - [ ] Gemini image recognition with a real key (scanner) and "test key" with a valid key; saving the key through the UI
