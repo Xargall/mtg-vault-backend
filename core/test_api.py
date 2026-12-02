@@ -120,3 +120,54 @@ def test_delete_deck_cascades_and_me_delete(api, game, me):
     CollectionCard.objects.create(user=me, game=game, card_id="a")
     assert api.delete("/me/").status_code == 204
     assert not CollectionCard.objects.exists() and not User.objects.filter(pk=me.pk).exists()
+
+
+# --- Phase 4b: Profil, Avatar, Secrets ------------------------------------------------------------
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from core.models import Avatar, UserSecret
+
+
+def test_patch_profile_sets_only_user_metadata(api, me):
+    meta = {"display_name": "Jo", "avatar_url": "https://x/a.jpg?v=1"}
+    r = api.patch("/me/", {"user_metadata": meta, "is_staff": True, "email": "evil@example.com"}, format="json")
+    me.refresh_from_db()
+    assert r.status_code == 200 and me.user_metadata == meta
+    assert not me.is_staff and me.email == "me@example.com"  # sonst wird nichts übernommen
+    assert api.patch("/me/", {"user_metadata": "x"}, format="json").status_code == 400
+    assert api.patch("/me/", {"user_metadata": {"k": "x" * 20000}}, format="json").status_code == 400
+
+
+def test_avatar_upload_replaces_single_file(api, me, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    img = lambda n, b: SimpleUploadedFile(n, b, content_type="image/jpeg")  # noqa: E731
+    assert api.put("/me/avatar/", {"file": img("x.JPG", b"one")}, format="multipart").json() == {"size": 3}
+    assert api.put("/me/avatar/", {"file": img("x.png", b"twotwo")}, format="multipart").status_code == 200
+    files = [p.name for p in tmp_path.rglob("*") if p.is_file()]
+    assert len(files) == 1 and Avatar.objects.get(user=me).image.read() == b"twotwo"
+
+
+def test_avatar_rejects_non_images_and_oversize(api, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    bad = SimpleUploadedFile("a.txt", b"x", content_type="text/plain")
+    assert api.put("/me/avatar/", {"file": bad}, format="multipart").status_code == 400
+    big = SimpleUploadedFile("a.jpg", b"x" * (5 * 1024 * 1024 + 1), content_type="image/jpeg")
+    assert api.put("/me/avatar/", {"file": big}, format="multipart").status_code == 400
+    assert not Avatar.objects.exists()
+
+
+def test_secret_is_encrypted_allowlisted_and_never_returned(api, me):
+    assert api.get("/me/secrets/gemini_api_key/").json() == {"exists": False}
+    assert api.put("/me/secrets/gemini_api_key/", {"value": "AIza-key"}, format="json").status_code == 204
+    assert api.get("/me/secrets/gemini_api_key/").json() == {"exists": True}
+    s = UserSecret.objects.get(user=me)
+    assert "AIza" not in s.encrypted_value and s.get_value() == "AIza-key"
+    assert api.put("/me/secrets/gemini_api_key/", {"value": "rotated"}, format="json").status_code == 204
+    assert UserSecret.objects.get(user=me).get_value() == "rotated" and UserSecret.objects.count() == 1
+    assert api.put("/me/secrets/other_name/", {"value": "x"}, format="json").status_code == 404  # nicht in der Allowlist
+    assert api.put("/me/secrets/gemini_api_key/", {"value": ""}, format="json").status_code == 400
+
+
+def test_secrets_are_per_user(api, other):
+    api.put("/me/secrets/gemini_api_key/", {"value": "mine"}, format="json")
+    assert client_for(other).get("/me/secrets/gemini_api_key/").json() == {"exists": False}

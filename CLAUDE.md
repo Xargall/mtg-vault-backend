@@ -31,7 +31,7 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Phase 2 (JWT-Auth ES256 via JWKS, /me/) ✓
 - Phase 3 (DRF-API, 21 Tests) ✓
 - Phase 4a (Angular-Dual-Write für collection_cards/decks/deck_cards/wishlist) ✓ — Frontend: `core/services/backup-sync.service.ts`, Flag `environment.backupApiUrl`. Echte Supabase-Zeilen (4.593) laufen 1:1 durch die Bulk-Endpoints (verifiziert, rückgängig gemachte Test-Transaktion).
-- **Phase 4b offen:** Profil/`user_metadata`, Avatar, User-Secrets (Gemini-Key), Invite-Tabellen — brauchen noch eigene Endpoints + Hooks in `auth.service.ts`/`user-secrets.service.ts`.
+- Phase 4b (Profil/Avatar/Gemini-Key im Dual-Write, 38 Backend- + 49 Frontend-Tests) ✓ — Endpoints unten. **Invites bewusst ohne Client-Endpoint** (schreibt Supabase serverseitig per RPC; ein Schreib-Endpoint für Invite-Codes wäre ein Sicherheitsloch) → nur über `reconcile`.
 - Phase 5 (Backfill/Reconcile) ✓ — `core/supabase_sync.py`, Commands `import_from_supabase` / `reconcile` (33 Tests). Echter Lauf 2026-12-02: 1 User, 24 Decks, 1.163 Deck-Karten, 3.406 Sammlungszeilen, Invites, Avatar → danach 0 Abweichungen.
 - Phasen 6–7 offen, Reihenfolge in `docs/PLAN.md`.
 
@@ -55,6 +55,10 @@ docker compose run --rm -e SUPABASE_PAT=<sbp_…> web python manage.py reconcile
 - `DELETE /api/collection-cards|wishlist/by-card/?game_id=<uuid>&card_id=…`
 - Felder/Filter heißen **wie in Supabase/PostgREST** (`user_id`, `game_id`, `deck_id`, `card_id`; `user_id` read-only). Listen verlangen `?game_id=<uuid>` (400 sonst), optional `?card_id=`; `deck-cards` filtert `?deck_id=<id>[,<id>…]` und `?game_id=`. Pagination `limit/offset` (Default 1000, max 5000).
 - `GET /me/`, `DELETE /me/` (löscht User samt Daten per Cascade). Gäste-Tokens → 401.
+- `PATCH /me/` `{user_metadata: {...}}` — ändert **nur** user_metadata (max 16 KB), sonst nichts (kein email/is_staff).
+- `PUT /me/avatar/` multipart `file` (nur `image/*`, max 5 MB) — genau eine Datei pro User unter `avatars/<uid>/avatar.<ext>`.
+- `GET|PUT /me/secrets/<name>/` — Allowlist `gemini_api_key`; GET liefert nur `{exists}`, nie den Wert; Fernet-verschlüsselt.
+- **Grenzen:** Der Gemini-Key wird vom Client nur im Speicher (3 Versuche) gespiegelt, nie in der persistenten Queue (Vault ist nicht zurücklesbar, Klartext darf nicht in localStorage). Schlägt es fehl, fehlt der Key im Backup, bis er erneut gespeichert wird. Änderungen am Profil durch Google-Login selbst (Name/Foto) kommen erst beim nächsten Profil-Update oder per `reconcile --fix`.
 
 ## Live-Befund Supabase (2026-12-02, read-only per Management-API geprüft)
 - Tabellen/Spalten stimmen mit `core/models.py` überein. Datenmenge klein: 3.406 `collection_cards` (mtg 1.457 / yugioh 1.877 / pokemon 72), 24 Decks, 1.163 `deck_cards`, 0 Wunschlisten-Einträge.
