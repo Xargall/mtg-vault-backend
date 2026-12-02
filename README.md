@@ -71,9 +71,12 @@ Verlorene `FERNET_KEY`/`AUTH_SIGNING_KEY` machen gespeicherte Secrets bzw. ausge
 | `SUPABASE_URL` | nein | Quelle für JWKS/Import während der Übergangszeit |
 | `MOXFIELD_USER_AGENT` | nein | Von Moxfield gewährter User-Agent, **geheim** |
 | `GEMINI_API_KEY` | nein | Geteilter Fallback-Key für die Kartenerkennung |
+| `SCHEDULER_JOBS` | nein | Kommagetrennte Job-Namen; leer = alle (siehe „Scheduler“) |
+| `GUEST_MAX_AGE_HOURS` | nein | Lebensdauer von Gast-Konten, Standard `24` |
+| `BACKUP_KEEP` | nein | Anzahl behaltener DB-Backups, Standard `7` |
 | `WEB_PORT` | nein | Host-Port (Standard `8000`) |
 
-Alle Daten liegen in benannten Docker-Volumes (`pgdata`, `media`) – keine festen Hostpfade, dadurch auf jedem System gleich.
+Alle Daten liegen in benannten Docker-Volumes (`pgdata`, `media`, `backups`) – keine festen Hostpfade, dadurch auf jedem System gleich.
 
 ## Tests
 
@@ -106,6 +109,30 @@ Aufruf immer als `docker compose run --rm web python manage.py <befehl>`:
 | `reconcile` | Abgleich Supabase ↔ Django, meldet Abweichungen |
 | `sync_cards` | Kartendaten-Spiegel aktualisieren (benötigt `-e SUPABASE_PAT=…`, nie committen) |
 | `generate_auth_key` | Signierschlüssel erzeugen |
+| `run_job <name>` | Einen Scheduler-Job sofort ausführen |
+| `run_scheduler [--once]` | Scheduler starten (läuft in Compose als Dienst `scheduler`) |
+
+## Scheduler
+
+Der Compose-Dienst `scheduler` führt wiederkehrende Jobs aus; der Zustand (letzter Lauf, Erfolg, Meldung) steht in der Tabelle `JobRun`.
+Fehlgeschlagene Jobs werden nach spätestens 1 Stunde erneut versucht. Ein Job-Fehler beendet den Scheduler nie.
+
+| Job | Intervall | Zweck |
+| --- | --- | --- |
+| `cleanup_guests` | 1 h | Gast-Konten samt Daten löschen (älter als `GUEST_MAX_AGE_HOURS`) |
+| `cleanup_tokens` | 6 h | Abgelaufene Refresh-Tokens entfernen |
+| `backup_db` | 24 h | `pg_dump` nach Volume `backups`, behält `BACKUP_KEEP` Dateien (ohne die neu aufbaubaren Karten-Tabellen) |
+| `sync_mtg` | 24 h | Scryfall-Bulk (EN/DE) direkt von Scryfall übernehmen |
+| `sync_ygo` | 24 h | YGOPRODeck-Karten und Druck-Codes (ca. 10 Minuten wegen ~1000 Set-Abfragen) |
+| `reconcile` | 24 h | Nur Bericht gegen Supabase (nur mit `SUPABASE_PAT`, ändert nichts) |
+
+Status ansehen: `docker compose logs scheduler`. Einzelnen Job testen: `docker compose run --rm web python manage.py run_job backup_db`.
+
+### Backup wiederherstellen
+
+Backups liegen im Volume `backups` (Dateien `mtgvault-JJJJMMTT-HHMMSS.dump`, nur für den Besitzer lesbar). Sie enthalten Konten und
+verschlüsselte Secrets, aber **nicht** die Karten-Tabellen – diese nach dem Restore neu laden (`run_job sync_mtg`, `run_job sync_ygo`).
+Backups regelmäßig auch auf ein anderes Medium kopieren, ein Volume auf demselben Gerät ist kein Schutz gegen Geräteausfall.
 
 ## Windows-Hinweise
 

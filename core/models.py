@@ -250,3 +250,14 @@ class RefreshToken(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
+
+
+class JobRun(models.Model):
+    """Letzter Lauf je Scheduler-Job (core/jobs.py)."""
+
+    name = models.CharField(max_length=40, primary_key=True)
+    last_started = models.DateTimeField(null=True, blank=True)
+    last_finished = models.DateTimeField(null=True, blank=True)
+    running = models.BooleanField(default=False)
+    ok = models.BooleanField(default=True)
+    message = models.TextField(blank=True, default="")

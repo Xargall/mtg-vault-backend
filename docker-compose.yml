@@ -25,6 +25,20 @@ services:
     volumes:
       - media:/app/media
     command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --threads 4 --timeout 120"
+  scheduler:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-mtgvault}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-mtgvault}
+      BACKUP_DIR: /backups
+    depends_on:
+      web:
+        condition: service_started
+    volumes:
+      - backups:/backups
+    restart: unless-stopped
+    command: python manage.py run_scheduler
 volumes:
   pgdata:
   media:
+  backups:

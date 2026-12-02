@@ -62,6 +62,11 @@ SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.c
 # Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
 SUPABASE_PAT = env("SUPABASE_PAT", default="")
 
+# --- Scheduler (Phase 11) ---
+SCHEDULER_JOBS = [j for j in env("SCHEDULER_JOBS", default="").split(",") if j]  # leer = alle
+GUEST_MAX_AGE_HOURS = env.int("GUEST_MAX_AGE_HOURS", default=24)
+BACKUP_KEEP = env.int("BACKUP_KEEP", default=7)
+
 # --- Proxies (Phase 10) ---
 MOXFIELD_USER_AGENT = env("MOXFIELD_USER_AGENT", default="")  # von Moxfield gewährt, geheim halten (nur .env)
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")  # optionaler geteilter Fallback-Key

@@ -17,8 +17,11 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 
 ## Daten / Sync (Phasen 5–8, 11)
 - [ ] Live-Abgleich der Schreib-Verträge gegen echte Daten (Phase 14)
-- [ ] `sync_cards` und `reconcile` als geplante Jobs (Phase 11) über mehrere Läufe, inkl. Abbruch bei leerer Quelle/Schema-Drift
-- [ ] Gast- und Refresh-Token-Cleanup (Phase 11)
+- [ ] Scheduler über mehrere Tage beobachten: täglicher Rhythmus, Retry nach Fehlschlag, Neustart mitten im Job, Speicherbedarf des Scryfall-Syncs (~570 MB gemessen)
+- [ ] Backup wirklich zurückspielen (`pg_restore` in frische DB, danach Login + Daten prüfen); Backups zusätzlich auf anderes Medium kopieren
+- [ ] `reconcile`-Job mit gesetztem `SUPABASE_PAT` im Scheduler-Container (aktuell übersprungen)
+- [ ] Scryfall-Sync: Abbruchverhalten bei unvollständiger Quelle (Löschschutz 90 %) mit echten Daten provozieren
+- [ ] Gast-Cleanup mit echten Gast-Konten samt Daten (Kaskade) und Token-Cleanup nach Ablauf prüfen
 - [ ] Gemini-Key im Backup: erst nach erneutem Speichern vorhanden, Wiederherstellung prüfen
 - [ ] Avatare aus dem Media-Volume (Phase 12): Upload, Abruf, Löschen; Test-Avatar `avatar.jpg` im Supabase-Bucket entfernen (Nutzer)
 
