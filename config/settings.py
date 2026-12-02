@@ -57,6 +57,9 @@ DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / '
 
 SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.co
 
+# Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
+SUPABASE_PAT = env("SUPABASE_PAT", default="")
+
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 REST_FRAMEWORK = {

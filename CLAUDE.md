@@ -32,7 +32,20 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Phase 3 (DRF-API, 21 Tests) ✓
 - Phase 4a (Angular-Dual-Write für collection_cards/decks/deck_cards/wishlist) ✓ — Frontend: `core/services/backup-sync.service.ts`, Flag `environment.backupApiUrl`. Echte Supabase-Zeilen (4.593) laufen 1:1 durch die Bulk-Endpoints (verifiziert, rückgängig gemachte Test-Transaktion).
 - **Phase 4b offen:** Profil/`user_metadata`, Avatar, User-Secrets (Gemini-Key), Invite-Tabellen — brauchen noch eigene Endpoints + Hooks in `auth.service.ts`/`user-secrets.service.ts`.
-- Phasen 5–7 offen, Reihenfolge in `docs/PLAN.md`.
+- Phase 5 (Backfill/Reconcile) ✓ — `core/supabase_sync.py`, Commands `import_from_supabase` / `reconcile` (33 Tests). Echter Lauf 2026-12-02: 1 User, 24 Decks, 1.163 Deck-Karten, 3.406 Sammlungszeilen, Invites, Avatar → danach 0 Abweichungen.
+- Phasen 6–7 offen, Reihenfolge in `docs/PLAN.md`.
+
+## Backfill / Reconcile bedienen
+```
+docker compose run --rm -e SUPABASE_PAT=<sbp_…> web python manage.py reconcile          # nur lesen, Exit 1 bei Abweichung
+docker compose run --rm -e SUPABASE_PAT=<sbp_…> web python manage.py reconcile --fix    # = import_from_supabase
+```
+- Liest Supabase **nur** über die Management-API mit `read_only`; schreibt nie nach Supabase. Token nur per `-e` übergeben, nie in `.env`/Repo.
+- `--fix` spiegelt **exakt**: upsert + Extras in Django löschen, in einer Transaktion (Fehler → nichts geändert). Schutz: leere Quelle bei gefülltem Django bricht ab (`--allow-empty` hebt das auf).
+- Meldet **Schema-Drift** (Supabase-Spalte ohne Django-Feld) — dann Modell + Migration ergänzen.
+- Gäste (anonyme User) und deren Daten werden nie gespiegelt; lokale Django-Admins werden nie als „extra“ gelöscht.
+- **Secrets (Gemini-Key) werden NICHT importiert:** der lesende PAT darf Vault nicht entschlüsseln (`42501 permission denied for function _crypto_aead_det_decrypt`) — das wird bewusst nicht umgangen, der Teil wird als „übersprungen“ gemeldet und bestehende Django-Secrets bleiben unberührt. Weg dorthin: Phase 4b (Dual-Write beim Speichern des Keys) oder späterer Import mit direktem DB-Zugang.
+- Noch offen: regelmäßiger Reconcile-Lauf (Cron/Compose-Service) — braucht dauerhaft einen Token; erst sinnvoll, wenn klar ist, welcher.
 
 ## API (Phase 3) — Bearer = Supabase-Access-Token
 - `GET /api/games/` (UUIDs per Migration 0002 identisch zu Supabase)
