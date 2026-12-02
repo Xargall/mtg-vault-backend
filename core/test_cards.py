@@ -117,3 +117,13 @@ def test_sync_refuses_empty_source_and_schema_drift():
     with pytest.raises(SourceError, match="Schema-Drift"):
         sync_cards(FakeSource({"ygoprodeck_cards": [{**ygo(1), "neue_spalte": 1}]}))
     assert YgoCard.objects.get(id=1).name == "Keep"  # Transaktion zurückgerollt
+
+
+def test_iregex_and_not_istartswith_filters(api):
+    sc("Sol Ring", type_line="Artifact")
+    sc("Ring of Sol", type_line="Basic Land — Forest")
+    sc("Console", type_line="Artifact")
+    names = lambda q: {r["name"] for r in api.get(f"/api/scryfall-cards/?{q}").json()["results"]}
+    assert names(r"name__iregex=\ysol") == {"Sol Ring", "Ring of Sol"}  # Wortgrenze: nicht "Console"
+    assert names("type_line__not_istartswith=Basic Land") == {"Sol Ring", "Console"}
+    assert api.get("/api/scryfall-cards/?name__iregex=" + "a" * 101).status_code == 400

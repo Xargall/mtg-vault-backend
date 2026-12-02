@@ -31,6 +31,12 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 - [ ] Große Bestände: Sammlung >1000 Zeilen (Seitenweise Abfrage), Deck mit >40 Karten-IDs beim Löschen/Freigeben (Teilanfragen)
 - [ ] Zwei Tabs gleichzeitig angemeldet (Refresh-Rotation), Neustart des Backends bei offener App
 
+## Proxys im Django-Modus (14c)
+- [ ] Gemini-Bilderkennung mit echtem Key (Scanner) und „Key testen" mit gültigem Key; Key speichern über die UI
+- [ ] Moxfield, MTGO, Commander Spellbook, YGO-Deck-Browser aus den Dialogen heraus
+- [ ] Scryfall-Bulk-Download (`mtg-bulk-data`) über `/api/proxy/scryfall-bulk/` im Django-Modus; Kartensuche mit Wortgrenzen-Treffern (`imatch`)
+- [ ] Yu-Gi-Oh!-Suche/Set-Kürzel (RPCs `match_yugioh_*`) im Django-Modus
+
 ## Failover / Cutover (Phase 13–14)
 - [ ] Read-Failover mit blockiertem Supabase unter echten Bedingungen (NAS, HTTPS)
 - [ ] Umkehrung Django → Supabase-Spiegel mit schreibfähigem Credential; Richtungswechsel des Failovers

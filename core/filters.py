@@ -2,11 +2,12 @@
 seine Supabase-Abfragen 1:1 übersetzen kann).
 
 `feld=x`, `feld__in=a&feld__in=b` (wiederholt, Werte können Kommas enthalten), `feld__istartswith`, `feld__icontains`,
-`feld__iexact`, `feld__isnull=true|false`, `ordering=feld,-feld2`. Unbekannte Felder/Lookups -> 400."""
+`feld__iexact`, `feld__isnull=true|false`, `feld__iregex` (PostgREST imatch), `feld__not_istartswith`, `ordering=feld,-feld2`. Unbekannte Felder/Lookups -> 400."""
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError
 
-LOOKUPS = {"in", "istartswith", "icontains", "iexact", "isnull"}
+LOOKUPS = {"in", "istartswith", "icontains", "iexact", "isnull", "iregex", "not_istartswith"}
+MAX_REGEX = 100  # iregex wird als Postgres-Regex ausgewertet: Länge begrenzen
 RESERVED = {"limit", "offset", "ordering", "format"}
 
 
@@ -26,9 +27,12 @@ def apply_filters(qs, params, allowed: set, alias: dict | None = None, skip: set
             value = params[key]
             if value.lower() in ("true", "false"):  # PostgREST-Schreibweise für Booleans
                 value = value.capitalize()
-        orm = alias.get(field, field) + (f"__{lookup}" if lookup else "")
+        if lookup == "iregex" and len(value) > MAX_REGEX:
+            raise ValidationError({key: "Muster zu lang."})
+        negate = lookup == "not_istartswith"
+        orm = alias.get(field, field) + (f"__{'istartswith' if negate else lookup}" if lookup else "")
         try:
-            qs = qs.filter(**{orm: value})
+            qs = qs.exclude(**{orm: value}) if negate else qs.filter(**{orm: value})
         except (ValueError, TypeError, DjangoValidationError):
             raise ValidationError({key: "Ungültiger Wert."})
     return qs
