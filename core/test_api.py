@@ -3,7 +3,7 @@ import uuid
 import pytest
 from rest_framework.test import APIClient
 
-from core.models import CollectionCard, Deck, Game, User, WishlistItem
+from core.models import CollectionCard, Deck, DeckCard, Game, User, WishlistItem
 
 pytestmark = pytest.mark.django_db
 
@@ -183,3 +183,92 @@ def test_postgrest_style_filters_on_own_tables(api, game, me):
     assert first["card_id"] == "b"
     assert api.get("/api/collection-cards/?bogus=1").status_code == 400
     assert api.get("/api/collection-cards/?quantity=abc").status_code == 400
+
+
+# ---------------------------------------------------------------- Phase 8: Schreib-Verträge (Angular -> Django)
+def add(api, game, **kw):
+    return api.post("/api/collection-cards/add/", {"game_id": str(game.id), "card_id": "abc", **kw}, format="json")
+
+
+def test_add_creates_then_merges_same_stack(api, game):
+    r = add(api, game, quantity=2, oracle_id=None)
+    assert r.status_code == 201 and r.json()["merged"] is False and r.json()["row"]["quantity"] == 2
+    r = add(api, game, quantity=3, oracle_id="ora")
+    body = r.json()
+    assert r.status_code == 200 and body["merged"] and body["previous_quantity"] == 2
+    assert body["row"]["quantity"] == 5 and body["row"]["oracle_id"] == "ora"  # alte Zeile bekommt oracle_id nachgetragen
+    assert CollectionCard.objects.count() == 1
+
+
+def test_add_keeps_variants_apart(api, game):
+    add(api, game)
+    for variant in ({"foil": True}, {"finish": "halo"}, {"language": "en"}, {"set_code": "LOB"}):
+        assert add(api, game, **variant).status_code == 201
+    assert CollectionCard.objects.count() == 5
+    assert add(api, game, set_code="LOB").json()["merged"]  # gleicher set_code -> Stapel
+    assert add(api, game, set_code="").json()["merged"]  # "" == NULL (Dedup mit Coalesce)
+
+
+def test_add_is_per_user_and_validates(api, game, other):
+    CollectionCard.objects.create(user=other, game=game, card_id="abc", quantity=9)
+    r = add(api, game)
+    assert r.status_code == 201 and r.json()["row"]["quantity"] == 1  # fremder Stapel unberührt
+    assert CollectionCard.objects.get(user=other).quantity == 9
+    assert add(api, game, quantity=0).status_code == 400
+    assert api.post("/api/collection-cards/add/", {"card_id": "x"}, format="json").status_code == 400
+
+
+def test_wishlist_upsert_keeps_untouched_fields_and_adds_quantity(api, game):
+    body = {"game_id": str(game.id), "card_id": "c"}
+    up = lambda **kw: api.post("/api/wishlist/upsert/", {**body, **kw}, format="json")
+    assert up(priority=3, notes="n").status_code == 201
+    r = up(priority=1)  # nur Priorität: Notiz und Menge bleiben
+    assert r.status_code == 200 and r.json()["priority"] == 1 and r.json()["notes"] == "n" and r.json()["quantity"] == 1
+    assert up(add_quantity=2).json()["quantity"] == 3
+    assert up(quantity=1).json()["quantity"] == 1
+    assert WishlistItem.objects.count() == 1
+    assert up(priority=9).status_code == 400 and up(add_quantity=0).status_code == 400
+    assert api.post("/api/wishlist/upsert/", {"card_id": "x"}, format="json").status_code == 400
+
+
+def test_delete_where_is_scoped_and_requires_a_filter(api, game, me, other):
+    deck = Deck.objects.create(user=me, game=game, name="m")
+    foreign = Deck.objects.create(user=other, game=game, name="t")
+    for c in "abc":
+        DeckCard.objects.create(deck=deck, card_id=c)
+    DeckCard.objects.create(deck=foreign, card_id="a")
+    assert api.delete("/api/deck-cards/where/").status_code == 400  # nie ohne Filter
+    r = api.delete(f"/api/deck-cards/where/?deck_id={deck.id}&card_id__in=a&card_id__in=b")
+    assert r.json() == {"deleted": 2}
+    assert DeckCard.objects.filter(deck=deck).count() == 1 and DeckCard.objects.filter(deck=foreign).count() == 1  # fremde Zeile bleibt
+    assert api.delete(f"/api/deck-cards/where/?deck_id={foreign.id}").json() == {"deleted": 0}
+    assert DeckCard.objects.filter(deck=foreign).count() == 1
+
+
+def test_deleting_a_deck_cascades_and_profile_merge(api, game, me):
+    deck = Deck.objects.create(user=me, game=game, name="m")
+    DeckCard.objects.create(deck=deck, card_id="a")
+    assert api.delete(f"/api/decks/{deck.id}/").status_code == 204 and not DeckCard.objects.exists()
+    assert api.patch("/me/", {"user_metadata": {"display_name": "A", "x": 1}}, format="json").status_code == 200
+    r = api.patch("/me/", {"user_metadata_merge": {"active_game": "mtg", "x": None}}, format="json").json()
+    assert r["user_metadata"] == {"display_name": "A", "active_game": "mtg"} and r["is_invited"] is False
+    assert api.patch("/me/", {"user_metadata": {}, "user_metadata_merge": {}}, format="json").status_code == 400
+    assert api.patch("/me/", {}, format="json").status_code == 400
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_adds_never_lose_or_duplicate_copies(game, me):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connection
+
+    def worker(_):
+        try:
+            return add(client_for(me), game, quantity=1).status_code
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(worker, range(8)))
+    assert set(codes) <= {200, 201} and codes.count(201) == 1
+    assert [c.quantity for c in CollectionCard.objects.filter(user=me)] == [8]

@@ -3,6 +3,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from core import card_views, viewsets
+from core.invites import invite_redeem, invite_verify
 from core.views import health, me, me_avatar, me_secret
 
 router = DefaultRouter()
@@ -18,6 +19,8 @@ router.register("ygoprodeck-print-codes", card_views.YgoPrintCodeViewSet)
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health),
+    path("api/invites/verify/", invite_verify),
+    path("api/invites/redeem/", invite_redeem),
     path("me/", me),
     path("me/avatar/", me_avatar),
     path("me/secrets/<str:name>/", me_secret),

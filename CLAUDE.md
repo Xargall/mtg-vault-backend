@@ -70,5 +70,7 @@ docker compose run --rm -e SUPABASE_PAT=<sbp_…> web python manage.py reconcile
 - Tokens: Supabase signiert ES256, JWKS öffentlich (`/auth/v1/.well-known/jwks.json`).
 
 
+- Phase 8 (Schreib-API + RPCs) ✓ — neu: `POST /api/collection-cards/add/` (atomar: gleicher Stapel → Menge erhöhen + oracle_id nachtragen, sonst anlegen; Antwort `{row, merged, previous_quantity}`; Race getestet mit 8 Threads), `POST /api/wishlist/upsert/` (natürlicher Schlüssel, nicht gesendete Felder bleiben, `add_quantity` erhöht), `DELETE /api/<res>/where/?<filter>` (Filter Pflicht, nur eigene Zeilen), `PATCH /me/` mit `user_metadata_merge` (Supabase-`updateUser`-Semantik, null löscht Schlüssel; `user_metadata` bleibt der exakte Ersatz für den Spiegel), `GET /me/` mit `is_invited`, `POST /api/invites/verify/` (ohne Login, 10/min pro IP, 15 min gültiger Token) und `POST /api/invites/redeem/`. 58 Tests. Hinter einem Reverse-Proxy `NUM_PROXIES` setzen, sonst zählt die Proxy-IP. Nicht gegen Supabase selbst vergleichbar getestet (würde Produktionsdaten schreiben) – Verträge stützen sich auf die Supabase-SQL-Funktionen/Service-Logik.
+
 ## Ziel Teil 2 (Entscheidung 2026-12-02): Django wird Primärsystem
 Das Backend soll auf der NAS eigenständig alle Supabase-Aufgaben übernehmen; Supabase wird warmes Backup. Angular bekommt einen eigenen Django-Client hinter Backend-Ports (kein Supabase-kompatibler Nachbau). NAS-Erreichbarkeit noch offen. Phasen 8–14 und Details: `docs/PLAN.md` ("Teil 2").

@@ -66,6 +66,7 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "core.pagination.DefaultPagination",
     "DEFAULT_AUTHENTICATION_CLASSES": ["core.authentication.SupabaseJWTAuthentication"],
+    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
     "COERCE_DECIMAL_TO_STRING": False,  # wie PostgREST: Zahlen als JSON-Zahlen
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }

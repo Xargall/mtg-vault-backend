@@ -8,7 +8,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
-from .models import Avatar, UserSecret
+from .models import Avatar, InvitedUser, UserSecret
 
 SECRET_NAMES = {"gemini_api_key"}  # Allowlist: nur Secrets, die die App wirklich kennt
 MAX_METADATA_BYTES = 16 * 1024
@@ -26,12 +26,20 @@ def me(request):
         request.user.delete()
         return Response(status=204)
     if request.method == "PATCH":  # Profil: nur user_metadata (wie updateUser({data}) in Supabase), sonst nichts
-        metadata = request.data.get("user_metadata")
-        if not isinstance(metadata, dict) or len(json.dumps(metadata)) > MAX_METADATA_BYTES:
-            raise ValidationError({"user_metadata": "Expected an object (max 16 KB)"})
+        replace, merge = request.data.get("user_metadata"), request.data.get("user_metadata_merge")
+        if (replace is None) == (merge is None) or not isinstance(replace if merge is None else merge, dict):
+            raise ValidationError({"user_metadata": "Send exactly one of user_metadata / user_metadata_merge (object)"})
+        if merge is not None:  # wie updateUser({data}) in Supabase: Schlüssel zusammenführen, null löscht den Schlüssel
+            metadata = {**request.user.user_metadata, **merge}
+            metadata = {k: v for k, v in metadata.items() if v is not None}
+        else:  # exakter Stand (Spiegel aus Supabase)
+            metadata = replace
+        if len(json.dumps(metadata)) > MAX_METADATA_BYTES:
+            raise ValidationError({"user_metadata": "Max 16 KB"})
         request.user.user_metadata = metadata
         request.user.save(update_fields=["user_metadata"])
-    return Response({"id": str(request.user.id), "email": request.user.email, "user_metadata": request.user.user_metadata})
+    return Response({"id": str(request.user.id), "email": request.user.email, "user_metadata": request.user.user_metadata,
+                     "is_invited": InvitedUser.objects.filter(user=request.user).exists()})
 
 
 @api_view(["PUT"])
