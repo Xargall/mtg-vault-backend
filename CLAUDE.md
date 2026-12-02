@@ -29,7 +29,17 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Phase 0 (Scaffold) ✓
 - Phase 1 (Modelle, Migration 0001, 5 Tests auf Postgres) ✓
 - Phase 2 (JWT-Auth ES256 via JWKS, /me/) ✓
-- Phasen 3–7 offen, Reihenfolge in `docs/PLAN.md`.
+- Phase 3 (DRF-API, 21 Tests) ✓
+- Phasen 4–7 offen, Reihenfolge in `docs/PLAN.md`.
+
+## API (Phase 3) — Bearer = Supabase-Access-Token
+- `GET /api/games/` (UUIDs per Migration 0002 identisch zu Supabase)
+- Ressourcen `collection-cards`, `decks`, `deck-cards`, `wishlist`: normales CRUD, nur eigene Zeilen, `user` nie im Payload.
+- **`PUT /api/<res>/<uuid>/`** = idempotenter Upsert (201 neu / 200 vorhanden); fremde UUID → 404; Dedup-Key-Konflikt anderer Zeile → 409; Validierungsfehler → 400.
+- **`POST /api/<res>/bulk/`** = Liste mit `id` je Eintrag, upsert in einer Transaktion (alles oder nichts).
+- `DELETE /api/collection-cards|wishlist/by-card/?game=<uuid>&card_id=…`
+- Listen verlangen `?game=<uuid>` (400 sonst); `deck-cards` filtert optional `?deck=<id>[,<id>…]` und `?game=`. Pagination `limit/offset` (Default 1000, max 5000).
+- `GET /me/`, `DELETE /me/` (löscht User samt Daten per Cascade). Gäste-Tokens → 401.
 
 ## Live-Befund Supabase (2026-12-02, read-only per Management-API geprüft)
 - Tabellen/Spalten stimmen mit `core/models.py` überein. Datenmenge klein: 3.406 `collection_cards` (mtg 1.457 / yugioh 1.877 / pokemon 72), 24 Decks, 1.163 `deck_cards`, 0 Wunschlisten-Einträge.

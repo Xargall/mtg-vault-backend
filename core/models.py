@@ -5,6 +5,7 @@ import uuid
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q, Value
 from django.db.models.functions import Coalesce
@@ -52,7 +53,7 @@ class CollectionCard(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="collection_cards")
     game = models.ForeignKey(Game, on_delete=models.PROTECT)
     card_id = models.TextField()
-    quantity = models.IntegerField(default=1)
+    quantity = models.IntegerField(default=1, validators=[MinValueValidator(1)])
     foil = models.BooleanField(default=False)
     finish = models.TextField(default="nonfoil")  # nonfoil | foil | halo | etched
     card_category = models.TextField(default="normal")  # normal | token | special
@@ -92,7 +93,7 @@ class DeckCard(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name="cards")
     card_id = models.TextField()
-    quantity = models.IntegerField(default=1)
+    quantity = models.IntegerField(default=1, validators=[MinValueValidator(1)])
     is_assigned = models.BooleanField(default=True)
 
     class Meta:
@@ -107,9 +108,9 @@ class WishlistItem(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="wishlist")
     game = models.ForeignKey(Game, on_delete=models.PROTECT)
     card_id = models.TextField()
-    priority = models.SmallIntegerField(default=2)
+    priority = models.SmallIntegerField(default=2, validators=[MinValueValidator(1), MaxValueValidator(3)])
     notes = models.TextField(null=True, blank=True)
-    quantity = models.IntegerField(default=1)
+    quantity = models.IntegerField(default=1, validators=[MinValueValidator(1)])
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

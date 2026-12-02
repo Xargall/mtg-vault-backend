@@ -17,7 +17,7 @@ def user(db):
 
 @pytest.fixture
 def game(db):
-    return Game.objects.create(slug="mtg", name="Magic")
+    return Game.objects.get(slug="mtg")  # per Migration geseedet
 
 
 def test_dedup_treats_null_set_code_as_equal(user, game):
