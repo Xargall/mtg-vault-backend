@@ -1,0 +1,38 @@
+# Offene Tests (am Ende abarbeiten, vor/mit Phase 14)
+
+Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
+
+## Proxies (Phase 10)
+- [ ] Moxfield live (Suche + Einzeldeck): braucht `MOXFIELD_USER_AGENT` in `.env`; zusätzlich prüfen, dass der UA in keiner Antwort/keinem Log auftaucht
+- [ ] Scryfall-Bulk-Download live (`/api/proxy/scryfall-bulk/...`): Größe, Streaming, kein Content-Disposition, Safari/iOS-fetch
+- [ ] Gemini mit echtem Bild und echtem Key (Nutzer-Key aus `UserSecret` und geteilter Fallback), alle drei Spiele (mtg/yugioh/pokemon)
+- [ ] MTGO: Event-Detailseite live prüfen, sobald die Listing-Seite wieder "challenge"-Events zeigt (aktuell nur Leagues/Last-Chance)
+- [ ] Moxfield-Rate-Limit (≤1 Req/s) über mehrere Gunicorn-Worker hinweg (gilt aktuell nur pro Prozess)
+- [ ] Gemini-Throttle (30/min) und Bildgrößenlimit unter realer Last
+
+## Auth (Phase 9)
+- [ ] Google-Login end-to-end (braucht `GOOGLE_CLIENT_ID` + erlaubte Origins im Google-Cloud-Projekt)
+- [ ] Passwort-Reset / E-Mail-Bestätigung (braucht SMTP, existiert noch nicht)
+- [ ] Browser-Test mit dem Angular-Django-Client (sobald Phase 14 den Client liefert): Login, Refresh im Hintergrund, Logout, Einladungscode
+
+## Daten / Sync (Phasen 5–8, 11)
+- [ ] Live-Abgleich der Schreib-Verträge gegen echte Daten (Phase 14)
+- [ ] `sync_cards` und `reconcile` als geplante Jobs (Phase 11) über mehrere Läufe, inkl. Abbruch bei leerer Quelle/Schema-Drift
+- [ ] Gast- und Refresh-Token-Cleanup (Phase 11)
+- [ ] Gemini-Key im Backup: erst nach erneutem Speichern vorhanden, Wiederherstellung prüfen
+- [ ] Avatare aus dem Media-Volume (Phase 12): Upload, Abruf, Löschen; Test-Avatar `avatar.jpg` im Supabase-Bucket entfernen (Nutzer)
+
+## Failover / Cutover (Phase 13–14)
+- [ ] Read-Failover mit blockiertem Supabase unter echten Bedingungen (NAS, HTTPS)
+- [ ] Umkehrung Django → Supabase-Spiegel mit schreibfähigem Credential; Richtungswechsel des Failovers
+- [ ] `ACCEPT_SUPABASE_TOKENS=false`: alte Tokens werden abgelehnt, eigene funktionieren
+- [ ] Backup/Restore der Django-DB (Dump einspielen auf frischer Instanz)
+- [ ] Erreichbarkeit von unterwegs (Tunnel/VPN/Portfreigabe, noch nicht entschieden), CORS, `NUM_PROXIES`
+
+## README / Plattformen
+- [ ] Schnellstart aus der README auf frischem Windows (Docker Desktop/WSL2) und macOS durchspielen; Schlüssel-Befehle ausführen
+- [ ] Frischer Linux-Start nur mit `.env.example` + README (kein Vorwissen)
+
+## Frontend (Angular)
+- [ ] Volle `ng build`/Testlauf nach dem Django-Client-Umbau; `failoverFetch` wird dadurch ersetzt
+- [ ] Aufräumen: `http://localhost:4200/**` aus der Supabase-Redirect-Liste entfernen, `ng serve`/Container stoppen
