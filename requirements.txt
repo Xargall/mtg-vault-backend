@@ -9,3 +9,5 @@ pytest-django>=4.9
 cryptography>=44
 bcrypt>=4.2
 PyJWT[crypto]>=2.9
+google-auth>=2.35
+requests>=2.32

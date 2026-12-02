@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -61,15 +62,29 @@ SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.c
 # Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
 SUPABASE_PAT = env("SUPABASE_PAT", default="")
 
+# --- Eigene Authentifizierung (Phase 9) ---
+AUTH_SIGNING_KEY = env("AUTH_SIGNING_KEY")  # base64(PEM) eines ES256-Schlüssels, erzeugen: manage.py generate_auth_key
+AUTH_ISSUER = env("AUTH_ISSUER", default="mtg-vault")
+ACCESS_TOKEN_TTL = env.int("ACCESS_TOKEN_TTL", default=3600)
+REFRESH_TOKEN_TTL = timedelta(days=env.int("REFRESH_TOKEN_DAYS", default=30))
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")  # OAuth-Client-ID (Web) für die Prüfung der Google-ID-Tokens
+ACCEPT_SUPABASE_TOKENS = env.bool("ACCEPT_SUPABASE_TOKENS", default=True)  # nach dem Cutover auf False
+
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "core.pagination.DefaultPagination",
     "DEFAULT_AUTHENTICATION_CLASSES": ["core.authentication.SupabaseJWTAuthentication"],
-    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
+    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
     "COERCE_DECIMAL_TO_STRING": False,  # wie PostgREST: Zahlen als JSON-Zahlen
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 8}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
 
 AUTH_USER_MODEL = "core.User"
 

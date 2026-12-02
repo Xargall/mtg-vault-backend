@@ -33,6 +33,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_guest = models.BooleanField(default=False)  # Supabase is_anonymous (Name frei, AbstractBaseUser.is_anonymous ist belegt)
     provider = models.CharField(max_length=32, blank=True)  # app_metadata.provider, z. B. 'email' | 'google'
     user_metadata = models.JSONField(default=dict, blank=True)
+    google_sub = models.CharField(max_length=64, unique=True, null=True, blank=True)  # Google-Identität, stabiler als die E-Mail
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
@@ -238,3 +239,14 @@ class YgoPrintCode(models.Model):
     card = models.ForeignKey(YgoCard, on_delete=models.CASCADE, related_name="print_codes")
     set_name = models.TextField(null=True, blank=True)
     set_rarity = models.TextField(null=True, blank=True)
+
+
+class RefreshToken(models.Model):
+    """Nur der SHA-256-Hash wird gespeichert; `family` verbindet die Rotationskette eines Logins."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="refresh_tokens")
+    family = models.UUIDField(db_index=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)

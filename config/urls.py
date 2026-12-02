@@ -3,6 +3,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from core import card_views, viewsets
+from core import auth_views
 from core.invites import invite_redeem, invite_verify
 from core.views import health, me, me_avatar, me_secret
 
@@ -21,6 +22,14 @@ urlpatterns = [
     path("health/", health),
     path("api/invites/verify/", invite_verify),
     path("api/invites/redeem/", invite_redeem),
+    path("auth/password/signup/", auth_views.password_signup),
+    path("auth/password/login/", auth_views.password_login),
+    path("auth/password/change/", auth_views.password_change),
+    path("auth/google/", auth_views.google_login),
+    path("auth/guest/", auth_views.guest_login),
+    path("auth/refresh/", auth_views.refresh),
+    path("auth/logout/", auth_views.logout),
+    path("auth/jwks.json", auth_views.jwks),
     path("me/", me),
     path("me/avatar/", me_avatar),
     path("me/secrets/<str:name>/", me_secret),
