@@ -5,7 +5,7 @@ from rest_framework.routers import DefaultRouter
 from core import card_views, viewsets
 from core import auth_views, proxies
 from core.invites import invite_redeem, invite_verify
-from core.views import health, me, me_avatar, me_secret
+from core.views import avatar_file, health, me, me_avatar, me_secret
 
 router = DefaultRouter()
 router.register("games", viewsets.GameViewSet)
@@ -32,6 +32,7 @@ urlpatterns = [
     path("auth/jwks.json", auth_views.jwks),
     path("me/", me),
     path("me/avatar/", me_avatar),
+    path("avatars/<uuid:user_id>/", avatar_file),
     path("me/secrets/<str:name>/", me_secret),
     path("api/rpc/scryfall-cards-by-name/", card_views.scryfall_cards_by_name),
     path("api/rpc/scryfall-cards-localized/", card_views.scryfall_cards_localized),

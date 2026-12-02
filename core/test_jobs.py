@@ -173,3 +173,21 @@ def test_backup_db_refuses_non_postgres(settings):
         pytest.skip("läuft hier gegen Postgres")
     with pytest.raises(RuntimeError):
         jobs.backup_db()
+
+
+def test_media_backup_archives_avatars_and_rotates(settings, tmp_path):
+    media, out = tmp_path / "media", tmp_path / "out"
+    (media / "avatars").mkdir(parents=True)
+    (media / "avatars" / "a.jpg").write_bytes(b"x")
+    out.mkdir()
+    settings.MEDIA_ROOT = media
+    with patch.object(jobs, "BACKUP_DIR", out):
+        assert "1 Dateien" in jobs._backup_media(keep=1)
+        (out / "mtgvault-media-19990101-000000.tar.gz").write_bytes(b"old")
+        jobs._backup_media(keep=1)
+        names = sorted(p.name for p in out.iterdir())
+        assert len(names) == 1 and "1999" not in names[0]
+        import tarfile
+        assert "media/avatars/a.jpg" in tarfile.open(out / names[0]).getnames()
+        settings.MEDIA_ROOT = tmp_path / "leer"
+        assert jobs._backup_media(keep=1) == "keine Medien"

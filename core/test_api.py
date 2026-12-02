@@ -138,22 +138,54 @@ def test_patch_profile_sets_only_user_metadata(api, me):
     assert api.patch("/me/", {"user_metadata": {"k": "x" * 20000}}, format="json").status_code == 400
 
 
-def test_avatar_upload_replaces_single_file(api, me, settings, tmp_path):
+JPEG, PNG = b"\xff\xd8\xff\xe0" + b"jpeg-bytes", b"\x89PNG\r\n\x1a\n" + b"png-bytes"
+
+
+def img(name, data, ctype="image/jpeg"):
+    return SimpleUploadedFile(name, data, content_type=ctype)
+
+
+def test_avatar_upload_replaces_single_file_and_ignores_client_extension(api, me, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    img = lambda n, b: SimpleUploadedFile(n, b, content_type="image/jpeg")  # noqa: E731
-    assert api.put("/me/avatar/", {"file": img("x.JPG", b"one")}, format="multipart").json() == {"size": 3}
-    assert api.put("/me/avatar/", {"file": img("x.png", b"twotwo")}, format="multipart").status_code == 200
+    r = api.put("/me/avatar/", {"file": img("x.JPG", JPEG)}, format="multipart").json()
+    assert r == {"size": len(JPEG), "path": f"/avatars/{me.id}/"}
+    assert api.put("/me/avatar/", {"file": img("x.jpg", PNG)}, format="multipart").status_code == 200  # echter Typ zählt
     files = [p.name for p in tmp_path.rglob("*") if p.is_file()]
-    assert len(files) == 1 and Avatar.objects.get(user=me).image.read() == b"twotwo"
+    assert files == ["avatar.png"] and Avatar.objects.get(user=me).image.read() == PNG
 
 
-def test_avatar_rejects_non_images_and_oversize(api, settings, tmp_path):
+def test_avatar_rejects_fake_images_svg_and_oversize(api, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    bad = SimpleUploadedFile("a.txt", b"x", content_type="text/plain")
-    assert api.put("/me/avatar/", {"file": bad}, format="multipart").status_code == 400
-    big = SimpleUploadedFile("a.jpg", b"x" * (5 * 1024 * 1024 + 1), content_type="image/jpeg")
-    assert api.put("/me/avatar/", {"file": big}, format="multipart").status_code == 400
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>"
+    for name, data, ctype in (("a.txt", b"x", "text/plain"), ("a.jpg", svg, "image/jpeg"), ("a.svg", svg, "image/svg+xml"),
+                              ("a.jpg", b"not an image", "image/jpeg")):
+        assert api.put("/me/avatar/", {"file": img(name, data, ctype)}, format="multipart").status_code == 400
+    assert api.put("/me/avatar/", {"file": img("a.jpg", JPEG + b"x" * (5 * 1024 * 1024))}, format="multipart").status_code == 400
     assert not Avatar.objects.exists()
+
+
+def test_avatar_is_served_publicly_with_safe_headers(api, me, settings, tmp_path):
+    from rest_framework.test import APIClient
+    settings.MEDIA_ROOT = tmp_path
+    api.put("/me/avatar/", {"file": img("x.jpg", JPEG)}, format="multipart")
+    r = APIClient().get(f"/avatars/{me.id}/")  # ohne Login, wie ein <img>
+    assert r.status_code == 200 and b"".join(r.streaming_content) == JPEG and r["Content-Type"] == "image/jpeg"
+    assert r["X-Content-Type-Options"] == "nosniff" and "sandbox" in r["Content-Security-Policy"] and "max-age" in r["Cache-Control"]
+    Avatar.objects.get(user=me).image.save(f"{me.id}/avatar.jpeg", SimpleUploadedFile("a", JPEG), save=True)  # Altbestand aus dem Spiegel
+    assert APIClient().get(f"/avatars/{me.id}/")["Content-Type"] == "image/jpeg"
+    import uuid
+    assert APIClient().get(f"/avatars/{uuid.uuid4()}/").status_code == 404
+    assert APIClient().get("/avatars/not-a-uuid/").status_code == 404
+
+
+def test_avatar_delete_and_account_deletion_remove_the_file(api, me, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    api.put("/me/avatar/", {"file": img("x.jpg", JPEG)}, format="multipart")
+    assert api.delete("/me/avatar/").status_code == 204 and not list(tmp_path.rglob("*.jpg"))
+    assert api.delete("/me/avatar/").status_code == 204  # idempotent
+    api.put("/me/avatar/", {"file": img("x.jpg", JPEG)}, format="multipart")
+    assert api.delete("/me/").status_code == 204
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]  # keine verwaiste Datei nach Konto-Löschung
 
 
 def test_secret_is_encrypted_allowlisted_and_never_returned(api, me):

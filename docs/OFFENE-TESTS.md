@@ -23,7 +23,7 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 - [ ] Scryfall-Sync: Abbruchverhalten bei unvollständiger Quelle (Löschschutz 90 %) mit echten Daten provozieren
 - [ ] Gast-Cleanup mit echten Gast-Konten samt Daten (Kaskade) und Token-Cleanup nach Ablauf prüfen
 - [ ] Gemini-Key im Backup: erst nach erneutem Speichern vorhanden, Wiederherstellung prüfen
-- [ ] Avatare aus dem Media-Volume (Phase 12): Upload, Abruf, Löschen; Test-Avatar `avatar.jpg` im Supabase-Bucket entfernen (Nutzer)
+- [ ] Avatare im Browser über die echte App: Upload, Anzeige per `<img>` (CORS/Origin, HTTPS), Cache-Busting mit `?v=`; Restore des Media-Archivs; Test-Avatar `avatar.jpg` im Supabase-Bucket entfernen (Nutzer)
 
 ## Failover / Cutover (Phase 13–14)
 - [ ] Read-Failover mit blockiertem Supabase unter echten Bedingungen (NAS, HTTPS)

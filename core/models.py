@@ -9,6 +9,8 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import GinIndex
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.db.models import F, Func, Q, Value
 from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
@@ -170,6 +172,13 @@ class UserSecret(models.Model):
 class Avatar(models.Model):
     user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
     image = models.FileField(upload_to="avatars/")
+
+
+@receiver(post_delete, sender=Avatar)
+def _delete_avatar_file(sender, instance, **kwargs):
+    """Konto-/Avatar-Löschung per Cascade entfernt sonst nur die Zeile, die Datei bliebe im Volume liegen."""
+    if instance.image:
+        instance.image.delete(save=False)
 
 
 # --- Karten-Mirrors (öffentliche Referenzdaten, 1:1 zu scryfall_cards / ygoprodeck_* in Supabase) ---

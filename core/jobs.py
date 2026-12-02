@@ -2,6 +2,7 @@
 import logging
 import os
 import subprocess
+import tarfile
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -46,9 +47,25 @@ def backup_db(keep: int | None = None) -> str:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"pg_dump fehlgeschlagen: {res.stderr.strip()[:300]}")
     target.chmod(0o600)  # enthält Konten und verschlüsselte Secrets
+    media = _backup_media(keep)
     for old in sorted(BACKUP_DIR.glob("mtgvault-*.dump"))[:-keep]:
         old.unlink()
-    return f"{target.name} ({target.stat().st_size // 1024} KiB)"
+    return f"{target.name} ({target.stat().st_size // 1024} KiB), {media}"
+
+
+def _backup_media(keep: int) -> str:
+    """Avatare liegen im Media-Volume, nicht in der DB - separat als tar.gz sichern (gleiche Rotation)."""
+    root = Path(settings.MEDIA_ROOT)
+    files = [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
+    if not files:
+        return "keine Medien"
+    target = BACKUP_DIR / f"mtgvault-media-{timezone.now():%Y%m%d-%H%M%S}.tar.gz"
+    with tarfile.open(target, "w:gz") as tar:
+        tar.add(root, arcname="media")
+    target.chmod(0o600)
+    for old in sorted(BACKUP_DIR.glob("mtgvault-media-*.tar.gz"))[:-keep]:
+        old.unlink()
+    return f"{target.name} ({len(files)} Dateien)"
 
 
 def sync_mtg() -> str:

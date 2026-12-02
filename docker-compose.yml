@@ -36,6 +36,7 @@ services:
         condition: service_started
     volumes:
       - backups:/backups
+      - media:/app/media:ro
     restart: unless-stopped
     command: python manage.py run_scheduler
 volumes:

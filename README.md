@@ -92,7 +92,8 @@ Nach Code-Änderungen das Image neu bauen (der Code ist nicht gemountet): `docke
 | --- | --- |
 | Health | `GET /health/` |
 | Anmeldung | `POST /auth/password/signup/`, `/auth/password/login/`, `/auth/google/`, `/auth/guest/`, `/auth/refresh/`, `/auth/logout/`, `GET /auth/jwks.json` |
-| Profil | `/me/`, `/me/avatar/`, `/me/secrets/<name>/` |
+| Profil | `/me/`, `/me/avatar/` (PUT/DELETE), `/me/secrets/<name>/` |
+| Avatar (öffentlich) | `GET /avatars/<user-id>/` |
 | Daten (nur eigene Zeilen) | `/api/collection-cards/`, `/api/decks/`, `/api/deck-cards/`, `/api/wishlist/` |
 | Kartendaten | `/api/scryfall-cards/`, `/api/ygoprodeck-cards/`, `/api/rpc/...` |
 | Proxies (angemeldet) | `/api/proxy/{edhrec,commanderspellbook,moxfield,ygoprodeck-decks,mtgo,gemini}/`, `/api/proxy/scryfall/<pfad>`, `/api/proxy/scryfall-bulk/<pfad>` |
@@ -121,7 +122,7 @@ Fehlgeschlagene Jobs werden nach spätestens 1 Stunde erneut versucht. Ein Job-F
 | --- | --- | --- |
 | `cleanup_guests` | 1 h | Gast-Konten samt Daten löschen (älter als `GUEST_MAX_AGE_HOURS`) |
 | `cleanup_tokens` | 6 h | Abgelaufene Refresh-Tokens entfernen |
-| `backup_db` | 24 h | `pg_dump` nach Volume `backups`, behält `BACKUP_KEEP` Dateien (ohne die neu aufbaubaren Karten-Tabellen) |
+| `backup_db` | 24 h | `pg_dump` nach Volume `backups` (ohne die neu aufbaubaren Karten-Tabellen) plus `mtgvault-media-*.tar.gz` mit den Avataren; behält je `BACKUP_KEEP` Dateien |
 | `sync_mtg` | 24 h | Scryfall-Bulk (EN/DE) direkt von Scryfall übernehmen |
 | `sync_ygo` | 24 h | YGOPRODeck-Karten und Druck-Codes (ca. 10 Minuten wegen ~1000 Set-Abfragen) |
 | `reconcile` | 24 h | Nur Bericht gegen Supabase (nur mit `SUPABASE_PAT`, ändert nichts) |
@@ -130,7 +131,7 @@ Status ansehen: `docker compose logs scheduler`. Einzelnen Job testen: `docker c
 
 ### Backup wiederherstellen
 
-Backups liegen im Volume `backups` (Dateien `mtgvault-JJJJMMTT-HHMMSS.dump`, nur für den Besitzer lesbar). Sie enthalten Konten und
+Backups liegen im Volume `backups` (`mtgvault-JJJJMMTT-HHMMSS.dump` für die Datenbank, `mtgvault-media-….tar.gz` für Avatare; nur für den Besitzer lesbar). Avatare zurückspielen: Archiv in das `media`-Volume nach `/app/media` entpacken. Sie enthalten Konten und
 verschlüsselte Secrets, aber **nicht** die Karten-Tabellen – diese nach dem Restore neu laden (`run_job sync_mtg`, `run_job sync_ygo`).
 Backups regelmäßig auch auf ein anderes Medium kopieren, ein Volume auf demselben Gerät ist kein Schutz gegen Geräteausfall.
 
