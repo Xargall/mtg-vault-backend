@@ -3,7 +3,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from core import card_views, viewsets
-from core import auth_views
+from core import auth_views, proxies
 from core.invites import invite_redeem, invite_verify
 from core.views import health, me, me_avatar, me_secret
 
@@ -38,5 +38,13 @@ urlpatterns = [
     path("api/rpc/match-yugioh-print-code/", card_views.match_yugioh_print_code),
     path("api/rpc/match-yugioh-set-prefix/", card_views.match_yugioh_set_prefix),
     path("api/rpc/match-yugioh-print-code-in-set/", card_views.match_yugioh_print_code_in_set),
+    path("api/proxy/edhrec/", proxies.edhrec),
+    path("api/proxy/commanderspellbook/", proxies.commanderspellbook),
+    path("api/proxy/moxfield/", proxies.moxfield),
+    path("api/proxy/ygoprodeck-decks/", proxies.ygoprodeck_decks),
+    path("api/proxy/mtgo/", proxies.mtgo),
+    path("api/proxy/gemini/", proxies.gemini),
+    path("api/proxy/scryfall-bulk/<path:path>", proxies.scryfall_bulk),
+    path("api/proxy/scryfall/<path:path>", proxies.scryfall),
     path("api/", include(router.urls)),
 ]

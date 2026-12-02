@@ -24,7 +24,7 @@ services:
       - "${WEB_PORT:-8000}:8000"
     volumes:
       - media:/app/media
-    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000"
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --threads 4 --timeout 120"
 volumes:
   pgdata:
   media:

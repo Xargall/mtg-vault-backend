@@ -1,0 +1,126 @@
+# MTG Vault Backend
+
+Django-/DRF-Backend für die Angular-PWA **MTG Vault → TCG Collector**. Es hält Sammlung, Decks, Wunschliste,
+Kartendaten-Spiegel (Scryfall, YGOPRODeck), eigene Anmeldung und die Proxy-Endpunkte für externe Dienste.
+Ziel: auf einem eigenen Server (NAS) laufen und die Aufgaben von Supabase übernehmen; Supabase dient dann als Backup.
+
+Die Anleitung gilt für **Windows, Linux und macOS** – es wird nur Docker benötigt.
+
+## Voraussetzungen
+
+- [Docker](https://docs.docker.com/get-docker/) mit Compose v2 (Docker Desktop unter Windows/macOS, Docker Engine unter Linux)
+- Git
+- Python ist auf dem Host **nicht** nötig, alles läuft im Container
+
+Prüfen: `docker compose version`
+
+## Schnellstart
+
+Befehle funktionieren identisch in Bash, PowerShell und CMD.
+
+```bash
+git clone <repo-url> mtg-vault-backend
+cd mtg-vault-backend
+```
+
+1. Konfiguration anlegen: `.env.example` nach `.env` kopieren
+   - Linux/macOS: `cp .env.example .env`
+   - Windows (PowerShell): `Copy-Item .env.example .env`
+2. In `.env` mindestens setzen: `POSTGRES_PASSWORD`, `DJANGO_SECRET_KEY`, `FERNET_KEY`, `AUTH_SIGNING_KEY` (Erzeugung siehe unten).
+3. Starten:
+
+```bash
+docker compose up -d --build
+```
+
+4. Prüfen: <http://localhost:8000/health/> liefert `ok`.
+
+Die Datenbank-Migrationen laufen beim Start automatisch.
+
+### Schlüssel erzeugen
+
+Alles per Container, keine lokale Python-Installation nötig:
+
+```bash
+# FERNET_KEY (verschlüsselt gespeicherte Nutzer-Secrets, z. B. Gemini-Key)
+docker compose run --rm web python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+
+# AUTH_SIGNING_KEY (signiert die Zugriffstokens; wird als .env-Wert eingetragen)
+docker compose run --rm -e AUTH_SIGNING_KEY=x web python manage.py generate_auth_key
+
+# DJANGO_SECRET_KEY
+docker compose run --rm web python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+Die `.env` enthält Geheimnisse: **nie committen** (steht in `.gitignore`), unter Linux/macOS mit `chmod 600 .env` schützen.
+Verlorene `FERNET_KEY`/`AUTH_SIGNING_KEY` machen gespeicherte Secrets bzw. ausgegebene Tokens unbrauchbar – sichern.
+
+## Konfiguration (`.env`)
+
+| Variable | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | ja | Passwort der Datenbank |
+| `DJANGO_SECRET_KEY` | ja | Django-Geheimnis |
+| `DJANGO_DEBUG` | nein | `true` nur für Entwicklung, im Betrieb `false` |
+| `DJANGO_ALLOWED_HOSTS` | ja im Betrieb | Kommagetrennte Hostnamen |
+| `CORS_ALLOWED_ORIGINS` | ja | Erlaubte Frontend-Origins, z. B. `http://localhost:4200` |
+| `FERNET_KEY` | ja | Schlüssel für verschlüsselte Nutzer-Secrets |
+| `AUTH_SIGNING_KEY` | ja | Signierschlüssel (ES256) der eigenen Anmeldung |
+| `GOOGLE_CLIENT_ID` | nein | Aktiviert „Mit Google anmelden“ |
+| `ACCEPT_SUPABASE_TOKENS` | nein | `true` = Supabase-Tokens zusätzlich akzeptieren (Übergangszeit) |
+| `SUPABASE_URL` | nein | Quelle für JWKS/Import während der Übergangszeit |
+| `MOXFIELD_USER_AGENT` | nein | Von Moxfield gewährter User-Agent, **geheim** |
+| `GEMINI_API_KEY` | nein | Geteilter Fallback-Key für die Kartenerkennung |
+| `WEB_PORT` | nein | Host-Port (Standard `8000`) |
+
+Alle Daten liegen in benannten Docker-Volumes (`pgdata`, `media`) – keine festen Hostpfade, dadurch auf jedem System gleich.
+
+## Tests
+
+```bash
+docker compose run --rm web pytest -q
+```
+
+Nach Code-Änderungen das Image neu bauen (der Code ist nicht gemountet): `docker compose build web`.
+
+## Wichtige Endpunkte
+
+| Bereich | Pfad |
+| --- | --- |
+| Health | `GET /health/` |
+| Anmeldung | `POST /auth/password/signup/`, `/auth/password/login/`, `/auth/google/`, `/auth/guest/`, `/auth/refresh/`, `/auth/logout/`, `GET /auth/jwks.json` |
+| Profil | `/me/`, `/me/avatar/`, `/me/secrets/<name>/` |
+| Daten (nur eigene Zeilen) | `/api/collection-cards/`, `/api/decks/`, `/api/deck-cards/`, `/api/wishlist/` |
+| Kartendaten | `/api/scryfall-cards/`, `/api/ygoprodeck-cards/`, `/api/rpc/...` |
+| Proxies (angemeldet) | `/api/proxy/{edhrec,commanderspellbook,moxfield,ygoprodeck-decks,mtgo,gemini}/`, `/api/proxy/scryfall/<pfad>`, `/api/proxy/scryfall-bulk/<pfad>` |
+
+Alle Endpunkte außer Health, Anmeldung und JWKS erfordern `Authorization: Bearer <Token>`.
+
+## Verwaltungsbefehle
+
+Aufruf immer als `docker compose run --rm web python manage.py <befehl>`:
+
+| Befehl | Zweck |
+| --- | --- |
+| `import_from_supabase` | Nutzerdaten einmalig/idempotent aus Supabase übernehmen |
+| `reconcile` | Abgleich Supabase ↔ Django, meldet Abweichungen |
+| `sync_cards` | Kartendaten-Spiegel aktualisieren (benötigt `-e SUPABASE_PAT=…`, nie committen) |
+| `generate_auth_key` | Signierschlüssel erzeugen |
+
+## Windows-Hinweise
+
+- Docker Desktop mit WSL2-Backend verwenden.
+- Zeilenenden: Das Repo sollte mit `git config core.autocrlf input` geklont werden, sonst können Shell-Skripte im Container an CRLF scheitern.
+- Beim Mounten von Verzeichnissen in PowerShell `${PWD}` statt `$PWD` verwenden.
+
+## Projektstruktur
+
+- `config/` – Django-Einstellungen und URL-Routing
+- `core/` – Modelle, API, Anmeldung, Proxies, Kartensync, Tests
+- `docs/PLAN.md` – Fahrplan (Phasen bis zum Umzug von Supabase auf dieses Backend)
+- `CLAUDE.md` – Projekthinweise für KI-gestützte Entwicklung
+
+## Betrieb auf einem NAS / Server
+
+In Vorbereitung (Phase 13): HTTPS, Backups, Monitoring. Bis dahin gilt: `DJANGO_DEBUG=false`, starke Geheimnisse,
+Port nicht ungeschützt ins Internet stellen.

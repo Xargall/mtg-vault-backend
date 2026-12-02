@@ -62,6 +62,10 @@ SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.c
 # Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
 SUPABASE_PAT = env("SUPABASE_PAT", default="")
 
+# --- Proxies (Phase 10) ---
+MOXFIELD_USER_AGENT = env("MOXFIELD_USER_AGENT", default="")  # von Moxfield gewährt, geheim halten (nur .env)
+GEMINI_API_KEY = env("GEMINI_API_KEY", default="")  # optionaler geteilter Fallback-Key
+
 # --- Eigene Authentifizierung (Phase 9) ---
 AUTH_SIGNING_KEY = env("AUTH_SIGNING_KEY")  # base64(PEM) eines ES256-Schlüssels, erzeugen: manage.py generate_auth_key
 AUTH_ISSUER = env("AUTH_ISSUER", default="mtg-vault")
@@ -75,7 +79,7 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "core.pagination.DefaultPagination",
     "DEFAULT_AUTHENTICATION_CLASSES": ["core.authentication.SupabaseJWTAuthentication"],
-    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
+    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour", "gemini": "30/min"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
     "COERCE_DECIMAL_TO_STRING": False,  # wie PostgREST: Zahlen als JSON-Zahlen
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
