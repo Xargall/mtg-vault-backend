@@ -1,4 +1,6 @@
 """Verifiziert Supabase-Access-Tokens (ES256 via JWKS des Projekts) - kein Secret nötig."""
+import uuid
+
 import jwt
 from django.conf import settings
 from rest_framework import authentication, exceptions
@@ -36,7 +38,7 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
         if claims.get("is_anonymous"):
             raise exceptions.AuthenticationFailed("Guest accounts are not mirrored")
         user, _ = User.objects.update_or_create(
-            id=claims["sub"],
+            id=uuid.UUID(claims["sub"]),  # echte UUID, sonst ist user.id beim allerersten Request ein str
             defaults={
                 "email": claims.get("email") or None,
                 "provider": (claims.get("app_metadata") or {}).get("provider", ""),

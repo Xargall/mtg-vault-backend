@@ -95,3 +95,13 @@ def test_bad_claims_rejected(client, keys, over):
 def test_foreign_key_and_missing_token_rejected(client, keys):
     assert client.get("/me/", HTTP_AUTHORIZATION=f"Bearer {make_token(keys[1])}").status_code == 401
     assert client.get("/me/").status_code == 401
+
+
+def test_first_request_user_id_is_a_uuid(keys):
+    import uuid as _uuid
+
+    from rest_framework.test import APIRequestFactory
+
+    req = APIRequestFactory().get("/me/", HTTP_AUTHORIZATION=f"Bearer {make_token(keys[0])}")
+    user, _ = authentication.SupabaseJWTAuthentication().authenticate(req)
+    assert isinstance(user.id, _uuid.UUID)

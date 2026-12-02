@@ -30,7 +30,9 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Phase 1 (Modelle, Migration 0001, 5 Tests auf Postgres) ✓
 - Phase 2 (JWT-Auth ES256 via JWKS, /me/) ✓
 - Phase 3 (DRF-API, 21 Tests) ✓
-- Phasen 4–7 offen, Reihenfolge in `docs/PLAN.md`.
+- Phase 4a (Angular-Dual-Write für collection_cards/decks/deck_cards/wishlist) ✓ — Frontend: `core/services/backup-sync.service.ts`, Flag `environment.backupApiUrl`. Echte Supabase-Zeilen (4.593) laufen 1:1 durch die Bulk-Endpoints (verifiziert, rückgängig gemachte Test-Transaktion).
+- **Phase 4b offen:** Profil/`user_metadata`, Avatar, User-Secrets (Gemini-Key), Invite-Tabellen — brauchen noch eigene Endpoints + Hooks in `auth.service.ts`/`user-secrets.service.ts`.
+- Phasen 5–7 offen, Reihenfolge in `docs/PLAN.md`.
 
 ## API (Phase 3) — Bearer = Supabase-Access-Token
 - `GET /api/games/` (UUIDs per Migration 0002 identisch zu Supabase)

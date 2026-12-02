@@ -50,7 +50,7 @@ class DeckCardSerializer(IdSerializer):
     deck_id = serializers.PrimaryKeyRelatedField(source="deck", queryset=Deck.objects.all())
 
     def validate_deck_id(self, deck):
-        if deck.user_id != self.context["request"].user.id:  # RLS-Ersatz: kein Anhängen an fremde Decks
+        if str(deck.user_id) != str(self.context["request"].user.id):  # RLS-Ersatz: kein Anhängen an fremde Decks
             raise serializers.ValidationError("Unknown deck")
         return deck
 
