@@ -20,8 +20,8 @@ class Conflict(ValidationError):
 class WhereDeleteMixin:
     @action(detail=False, methods=["delete"], url_path="where")
     def where(self, request):
-        """Löscht alle eigenen Zeilen, die auf die Query-Filter passen (wie `.delete().eq(...).in(...)` in PostgREST).
-        Ohne mindestens einen Filter abgelehnt, damit ein vergessener Parameter nie alles löscht."""
+        """Deletes all own rows that match the query filters (like `.delete().eq(...).in(...)` in PostgREST).
+        Rejected without at least one filter, so a forgotten parameter never deletes everything."""
         if not any(k not in RESERVED for k in request.query_params):
             raise ValidationError("At least one filter is required")
         deleted, _ = self.get_queryset().delete()
@@ -29,11 +29,11 @@ class WhereDeleteMixin:
 
 
 class OwnedViewSet(WhereDeleteMixin, viewsets.ModelViewSet):
-    """RLS-Ersatz: nur eigene Zeilen. PUT auf eine unbekannte ID legt sie an (idempotenter Upsert für den
-    Dual-Write), Bulk upsertet eine Liste. Fremde IDs verhalten sich wie nicht vorhanden (404)."""
+    """RLS replacement: own rows only. PUT on an unknown ID creates it (idempotent upsert for the
+    dual-write), bulk upserts a list. Other users' IDs behave as if they did not exist (404)."""
 
-    owner_path = "user"  # Pfad zum User, bei DeckCard "deck__user"
-    game_required = True  # Konvention: Listen immer mit game filtern
+    owner_path = "user"  # path to the user, "deck__user" for DeckCard
+    game_required = True  # convention: always filter lists by game
     game_path = "game"
 
     def get_queryset(self):
@@ -41,7 +41,7 @@ class OwnedViewSet(WhereDeleteMixin, viewsets.ModelViewSet):
         params = self.request.query_params
         if self.action == "by_card" and not params.get("game_id") and self.game_required:
             raise ValidationError({"game_id": "Required"})
-        if self.game_path != "game" and params.get("game_id"):  # DeckCard: Spiel steckt im Deck
+        if self.game_path != "game" and params.get("game_id"):  # DeckCard: the game lives on the deck
             qs = qs.filter(**{self.game_path: params["game_id"]})
         fields = set(self.get_serializer().fields)
         qs = apply_filters(qs, params, fields, skip={"game_id"} if self.game_path != "game" else set())
@@ -54,13 +54,13 @@ class OwnedViewSet(WhereDeleteMixin, viewsets.ModelViewSet):
         model = self.queryset.model
         instance = self.get_queryset().filter(pk=pk).first()
         if instance is None and model.objects.filter(pk=pk).exists():
-            raise NotFound()  # gehört einem anderen User
+            raise NotFound()  # belongs to another user
         ser = self.get_serializer(instance, data=data)
         ser.is_valid(raise_exception=True)
         try:
             with transaction.atomic():
                 ser.save(**({} if instance else {"id": pk, **self.owner_kwargs()}))
-        except IntegrityError as e:  # z. B. anderer Datensatz mit gleichem Dedup-Key
+        except IntegrityError as e:  # e.g. another record with the same dedup key
             raise Conflict({"detail": str(e).splitlines()[0]})
         return ser.data, instance is None
 
@@ -75,7 +75,7 @@ class OwnedViewSet(WhereDeleteMixin, viewsets.ModelViewSet):
         if not isinstance(request.data, list):
             raise ValidationError("Expected a list")
         results = []
-        with transaction.atomic():  # alles oder nichts
+        with transaction.atomic():  # all or nothing
             for item in request.data:
                 if not item.get("id"):
                     raise ValidationError("Every item needs an id")
@@ -99,16 +99,16 @@ class CollectionCardViewSet(ByCardMixin, OwnedViewSet):
 
     @action(detail=False, methods=["post"])
     def add(self, request):
-        """Atomares "Karte hinzufügen" (CollectionService.upsertOne): gleicher Stapel (Spiel, Karte, foil, finish, Sprache,
-        set_code) wird um `quantity` erhöht, sonst neu angelegt. Antwort: {row, merged, previous_quantity}."""
+        """Atomic "add card" (CollectionService.upsertOne): the same stack (game, card, foil, finish, language,
+        set_code) is increased by `quantity`, otherwise a new one is created. Response: {row, merged, previous_quantity}."""
         ser = self.get_serializer(data=request.data)
         ser.is_valid(raise_exception=True)
         d = ser.validated_data
         qty = d.get("quantity", 1)
-        set_code = d.get("set_code") or None  # "" und None sind derselbe Stapel (Dedup-Key mit Coalesce)
+        set_code = d.get("set_code") or None  # "" and None are the same stack (dedup key with Coalesce)
         key = {"user": request.user, "game": d["game"], "card_id": d["card_id"], "foil": d.get("foil", False),
                "finish": d.get("finish", "nonfoil"), "language": d.get("language", "de")}
-        for attempt in (1, 2):  # 2. Versuch: parallele Anfrage hat den Stapel gerade angelegt
+        for attempt in (1, 2):  # 2nd attempt: a parallel request has just created the stack
             try:
                 with transaction.atomic():
                     stack = CollectionCard.objects.select_for_update().filter(**key)
@@ -117,7 +117,7 @@ class CollectionCardViewSet(ByCardMixin, OwnedViewSet):
                     if existing:
                         previous = existing.quantity
                         existing.quantity += qty
-                        if not existing.oracle_id and d.get("oracle_id"):  # alte Zeilen selbst heilen
+                        if not existing.oracle_id and d.get("oracle_id"):  # self-heal old rows
                             existing.oracle_id = d["oracle_id"]
                         existing.save()
                         return Response({"row": self.get_serializer(existing).data, "merged": True, "previous_quantity": previous})
@@ -137,8 +137,8 @@ class WishlistItemViewSet(ByCardMixin, OwnedViewSet):
 
     @action(detail=False, methods=["post"])
     def upsert(self, request):
-        """Wunschlisten-Eintrag per natürlichem Schlüssel (game_id, card_id), wie PostgREST-Upsert mit onConflict:
-        nicht mitgeschickte Felder bleiben unverändert. `add_quantity` erhöht die Menge (WishlistService.addEntry)."""
+        """Wishlist entry by natural key (game_id, card_id), like a PostgREST upsert with onConflict:
+        fields that are not sent stay unchanged. `add_quantity` increases the quantity (WishlistService.addEntry)."""
         data = dict(request.data)
         add = data.pop("add_quantity", None)
         if add is not None and (not isinstance(add, int) or isinstance(add, bool) or add < 1):
@@ -173,7 +173,7 @@ class DeckCardViewSet(OwnedViewSet):
 
 
 class GameViewSet(viewsets.ReadOnlyModelViewSet):
-    authentication_classes = []  # öffentliche Referenzdaten wie in Supabase: GameService lädt sie schon vor der Anmeldung
+    authentication_classes = []  # public reference data as in Supabase: GameService loads it before sign-in
     permission_classes = [AllowAny]
     queryset = Game.objects.all().order_by("slug")
     serializer_class = GameSerializer

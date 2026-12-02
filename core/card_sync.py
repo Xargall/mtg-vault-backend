@@ -1,14 +1,14 @@
-"""Spiegelt die öffentlichen Karten-Tabellen (scryfall_cards, ygoprodeck_*) aus Supabase nach Django.
+"""Mirrors the public card tables (scryfall_cards, ygoprodeck_*) from Supabase to Django.
 
-Nur lesend gegen Supabase (Management-API, read_only). Keyset-Paging statt Offset (178k Zeilen), Upsert in Batches,
-danach werden Zeilen gelöscht, die in Supabase nicht mehr existieren. Die Zeilen werden nicht einzeln verglichen -
-ein Upsert ist idempotent und billiger als ein Diff über 178k Objekte."""
+Read-only against Supabase (management API, read_only). Keyset paging instead of offset (178k rows), upsert in batches,
+then rows that no longer exist in Supabase are deleted. Rows are not compared one by one -
+an upsert is idempotent and cheaper than a diff over 178k objects."""
 from django.db import transaction
 
 from .models import ScryfallCard, YgoCard, YgoPrintCode
 from .supabase_sync import SourceError, convert
 
-# (Supabase-Tabelle, Model, PK-Spalte, PK-Typ, Seitengröße); FK-sichere Reihenfolge, Löschen läuft rückwärts
+# (Supabase table, model, PK column, PK type, page size); FK-safe order, deletion runs backwards
 CARD_SPECS = [
     ("ygoprodeck_cards", YgoCard, "id", int, 5000),
     ("ygoprodeck_print_codes", YgoPrintCode, "set_code", str, 5000),
@@ -35,8 +35,8 @@ def fetch_pages(source, table: str, pk: str, size: int):
 
 
 def sync_cards(source, progress=lambda *_: None, allow_empty: bool = False) -> dict:
-    """Bringt die Karten-Tabellen in Django auf Supabase-Stand; gibt {tabelle: (gelesen, gelöscht)} zurück.
-    Alles in einer Transaktion: bei einem Fehler bleibt Django unverändert."""
+    """Brings the card tables in Django to the Supabase state; returns {table: (read, deleted)}.
+    Everything in one transaction: on an error Django stays unchanged."""
     stats, unmapped = {}, {}
     with transaction.atomic():
         seen_by_model = {}
@@ -54,12 +54,12 @@ def sync_cards(source, progress=lambda *_: None, allow_empty: bool = False) -> d
                 model.objects.bulk_create(objs, batch_size=1000, update_conflicts=True,
                                           unique_fields=[pk_attr], update_fields=names)
                 progress(table, len(seen))
-            if not seen and model.objects.exists() and not allow_empty:  # Schutz vor leerer/fehlerhafter Quelle
-                raise SourceError(f"{table}: Quelle liefert 0 Zeilen, Django hat Daten - abgebrochen (allow_empty).")
+            if not seen and model.objects.exists() and not allow_empty:  # guard against an empty/faulty source
+                raise SourceError(f"{table}: source returned 0 rows, Django has data - aborted (allow_empty).")
             seen_by_model[model] = seen
             stats[table] = [len(seen), 0]
-        if unmapped:  # Schema-Drift lieber laut abbrechen als stillschweigend Spalten verlieren
-            raise SourceError(f"Supabase-Spalten ohne Django-Feld (Schema-Drift): { {k: sorted(v) for k, v in unmapped.items()} }")
+        if unmapped:  # better to abort loudly on schema drift than to silently lose columns
+            raise SourceError(f"Supabase columns without a Django field (schema drift): { {k: sorted(v) for k, v in unmapped.items()} }")
         for table, model, *_ in reversed(CARD_SPECS):
             stale = list(set(model.objects.values_list("pk", flat=True)) - seen_by_model[model])
             for i in range(0, len(stale), 5000):

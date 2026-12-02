@@ -25,7 +25,7 @@ def test_dedup_treats_null_set_code_as_equal(user, game):
     CollectionCard.objects.create(**kw)
     with pytest.raises(IntegrityError), transaction.atomic():
         CollectionCard.objects.create(**kw)
-    # bekannter Druck bleibt neben dem unbekannten erlaubt
+    # the known print stays allowed next to the unknown one
     CollectionCard.objects.create(**kw, set_code="AMDE-DE033")
 
 
@@ -63,7 +63,7 @@ from core import authentication
 
 from django.conf import settings as dj_settings
 
-ISS = f"{dj_settings.SUPABASE_URL}/auth/v1"  # unabhängig davon, ob .env oder conftest die URL liefert
+ISS = f"{dj_settings.SUPABASE_URL}/auth/v1"  # independent of whether .env or conftest supplies the URL
 UID = "11111111-1111-1111-1111-111111111111"
 
 

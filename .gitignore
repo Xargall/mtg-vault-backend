@@ -1,4 +1,4 @@
-# Secrets - nie committen
+# Secrets - never commit
 .env
 .env.*
 !.env.example

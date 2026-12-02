@@ -1,8 +1,8 @@
-"""Umgekehrte Spiegelung (Phase 14d): Django (führend) -> Supabase (Backup).
+"""Reverse mirroring (phase 14d): Django (leading) -> Supabase (backup).
 
-Nur Nutzerdaten (Decks, Deck-Karten, Sammlung, Wunschliste) von Konten, die in Supabase existieren. Nie die Karten-Mirrors,
-nie auth/vault/storage. Schreiben per Management-API-SQL (`jsonb_populate_recordset`, upsert per PK) - idempotent, ein
-abgebrochener Lauf wird beim nächsten einfach fortgesetzt. Löschen nur mit delete=True."""
+User data only (decks, deck cards, collection, wishlist) of accounts that exist in Supabase. Never the card mirrors,
+never auth/vault/storage. Writes via management-API SQL (`jsonb_populate_recordset`, upsert per PK) - idempotent, an
+aborted run is simply continued on the next run. Deleting only with delete=True."""
 import json
 import secrets
 import uuid
@@ -11,7 +11,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 
 from .supabase_sync import SPECS, Result, SourceError, convert
 
-TABLES = ("decks", "deck_cards", "collection_cards", "wishlist")  # FK-Reihenfolge; Löschen rückwärts
+TABLES = ("decks", "deck_cards", "collection_cards", "wishlist")  # FK order; deletion runs backwards
 PUSH_SPECS = [s for s in SPECS if s.table in TABLES]
 BATCH = 200
 
@@ -34,7 +34,7 @@ def _upsert_sql(spec, objs) -> str:
     cols = [f.column for f in spec.model._meta.concrete_fields]
     pk = spec.model._meta.pk.column
     data = json.dumps([_payload(o) for o in objs], cls=DjangoJSONEncoder)
-    tag = "p" + secrets.token_hex(8)  # Dollar-Quote-Tag, der garantiert nicht im Payload vorkommt
+    tag = "p" + secrets.token_hex(8)  # dollar-quote tag that is guaranteed not to appear in the payload
     assert f"${tag}$" not in data
     col_list = ", ".join(f'"{c}"' for c in cols)
     sets = ", ".join(f'"{c}" = excluded."{c}"' for c in cols if c != pk)
@@ -44,13 +44,13 @@ def _upsert_sql(spec, objs) -> str:
 
 
 def _delete_sql(spec, keys) -> str:
-    ids = ", ".join(f"'{uuid.UUID(str(k))}'" for k in keys)  # UUID() validiert -> keine Injektion
+    ids = ", ".join(f"'{uuid.UUID(str(k))}'" for k in keys)  # UUID() validates -> no injection
     return f'delete from public."{spec.table}" where "{spec.model._meta.pk.column}" in ({ids})'
 
 
 def push(source, *, apply: bool = False, delete: bool = False, allow_empty: bool = False) -> list[Result]:
-    """Vergleicht Django mit Supabase. Result.missing = fehlt in Supabase (wird eingefügt), changed = abweichend (wird
-    überschrieben), extra = nur in Supabase (wird nur mit delete=True gelöscht). apply=False schreibt nichts."""
+    """Compares Django with Supabase. Result.missing = absent in Supabase (gets inserted), changed = different (gets
+    overwritten), extra = only in Supabase (only deleted with delete=True). apply=False writes nothing."""
     owners = _owner_ids(source)
     plans = []
     for spec in PUSH_SPECS:
@@ -75,8 +75,8 @@ def push(source, *, apply: bool = False, delete: bool = False, allow_empty: bool
                 res.changed[key] = diff
             upserts.append(obj)
         res.extra = [k for k in theirs if k not in ours]
-        if delete and not allow_empty and res.extra and not ours:  # leere Django-Seite sieht nach Fehler aus, nicht nach "alles gelöscht"
-            raise SourceError(f"{spec.table}: Django hat 0 Zeilen, Supabase {len(theirs)} - abgebrochen (--allow-empty, falls gewollt).")
+        if delete and not allow_empty and res.extra and not ours:  # an empty Django side looks like an error, not like "everything deleted"
+            raise SourceError(f"{spec.table}: Django has 0 rows, Supabase {len(theirs)} - aborted (--allow-empty if intended).")
         plans.append((spec, res, upserts))
     if apply:
         for spec, res, upserts in plans:

@@ -1,5 +1,5 @@
-"""Verifiziert Access-Tokens: eigene (ES256, kid des eigenen Schlüssels) und - in der Übergangszeit - die von Supabase
-(ES256 via JWKS des Projekts, kein Secret nötig)."""
+"""Verifies access tokens: our own (ES256, kid of our own key) and - during the transition - those from Supabase
+(ES256 via the project's JWKS, no secret needed)."""
 import uuid
 
 import jwt
@@ -14,7 +14,7 @@ _jwks_client = None
 
 def get_signing_key(token: str):
     global _jwks_client
-    if _jwks_client is None:  # PyJWKClient cached die Keys selbst
+    if _jwks_client is None:  # PyJWKClient caches the keys itself
         _jwks_client = jwt.PyJWKClient(f"{settings.SUPABASE_URL}/auth/v1/.well-known/jwks.json")
     return _jwks_client.get_signing_key_from_jwt(token).key
 
@@ -39,7 +39,7 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
             claims = jwt.decode(
                 token,
                 get_signing_key(token),
-                algorithms=["ES256"],  # explizit: nie die Algorithmen aus dem Token-Header übernehmen
+                algorithms=["ES256"],  # explicit: never take the algorithms from the token header
                 audience="authenticated",
                 issuer=f"{settings.SUPABASE_URL}/auth/v1",
             )
@@ -48,7 +48,7 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
         if claims.get("is_anonymous"):
             raise exceptions.AuthenticationFailed("Guest accounts are not mirrored")
         user, _ = User.objects.update_or_create(
-            id=uuid.UUID(claims["sub"]),  # echte UUID, sonst ist user.id beim allerersten Request ein str
+            id=uuid.UUID(claims["sub"]),  # real UUID, otherwise user.id is a str on the very first request
             defaults={
                 "email": claims.get("email") or None,
                 "provider": (claims.get("app_metadata") or {}).get("provider", ""),
@@ -61,7 +61,7 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
             claims = tokens.verify_access_token(token)
         except jwt.PyJWTError as e:
             raise exceptions.AuthenticationFailed(f"Invalid token: {e}")
-        user = User.objects.filter(id=claims["sub"], is_active=True).first()  # nie automatisch anlegen
+        user = User.objects.filter(id=claims["sub"], is_active=True).first()  # never create automatically
         if user is None:
             raise exceptions.AuthenticationFailed("Unknown user")
         return user, claims

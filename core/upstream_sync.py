@@ -1,6 +1,6 @@
-"""Kartendaten direkt von den Quellen (Scryfall-Bulk, YGOPRODeck) in die Django-Mirror-Tabellen - ohne Supabase.
-Port von scripts/sync-scryfall-cards.mjs und scripts/sync-ygoprodeck-cards.mjs (gleiche Feldauswahl).
-Gelöscht wird nur nach einem vollständigen Lauf, nie nach einem Teilergebnis."""
+"""Card data straight from the sources (Scryfall bulk, YGOPRODeck) into the Django mirror tables - without Supabase.
+Port of scripts/sync-scryfall-cards.mjs and scripts/sync-ygoprodeck-cards.mjs (same field selection).
+Rows are only deleted after a complete run, never after a partial result."""
 import gzip
 import json
 import time
@@ -14,7 +14,7 @@ from .models import ScryfallCard, YgoCard, YgoPrintCode
 
 UA = {"User-Agent": "TCGVault/1.0 (mathias-mayer.de)"}
 BATCH = 1000
-MIN_KEEP_RATIO = 0.9  # liefert die Quelle weniger als 90 % des Bestands, wird nichts gelöscht
+MIN_KEEP_RATIO = 0.9  # if the source returns less than 90 % of the existing rows, nothing is deleted
 
 
 class SyncError(Exception):
@@ -44,8 +44,8 @@ def scryfall_row(raw, now):
     sid, code, number = raw.get("id"), raw.get("set"), raw.get("collector_number")
     if not all(isinstance(v, str) for v in (sid, code, number)):
         return None
-    oracle = raw.get("oracle_id") or first.get("oracle_id")  # reversible_card: oracle_id nur je Seite
-    if not oracle or str(raw.get("lang") or "en") not in ("en", "de"):  # nur EN/DE (Anzeigesprachen der App)
+    oracle = raw.get("oracle_id") or first.get("oracle_id")  # reversible_card: oracle_id only per face
+    if not oracle or str(raw.get("lang") or "en") not in ("en", "de"):  # EN/DE only (the app's display languages)
         return None
     prices, img = raw.get("prices") or {}, raw.get("image_uris") or {}
     face_img = first.get("image_uris") or {}
@@ -68,14 +68,14 @@ def scryfall_row(raw, now):
 def iter_scryfall_lines(timeout=60):
     info = requests.get("https://api.scryfall.com/bulk-data", headers=UA, timeout=timeout)
     if not info.ok:
-        raise SyncError(f"bulk-data fehlgeschlagen ({info.status_code})")
+        raise SyncError(f"bulk-data request failed ({info.status_code})")
     entry = next((e for e in info.json()["data"] if e["type"] == "all_cards"), None)
     if not entry:
-        raise SyncError('"all_cards" fehlt im bulk-data-Verzeichnis')
+        raise SyncError('"all_cards" is missing from the bulk-data listing')
     res = requests.get(entry["jsonl_download_uri"], headers=UA, stream=True, timeout=timeout)
     if not res.ok:
-        raise SyncError(f"Bulk-Download fehlgeschlagen ({res.status_code})")
-    # JSONL: eine Karte pro Zeile (Kommas/Klammern werden beim Parsen trotzdem toleriert)
+        raise SyncError(f"Bulk download failed ({res.status_code})")
+    # JSONL: one card per line (commas/brackets are still tolerated while parsing)
     with gzip.GzipFile(fileobj=res.raw) as fh:
         for line in fh:
             yield line
@@ -104,10 +104,10 @@ def sync_scryfall(lines=None, progress=lambda *_: None) -> dict:
         _upsert(ScryfallCard, batch)
         seen += len(batch)
     if seen == 0:
-        raise SyncError("Scryfall lieferte 0 verwertbare Karten - nichts gelöscht")
+        raise SyncError("Scryfall returned 0 usable cards - nothing deleted")
     stale = ScryfallCard.objects.filter(synced_at__lt=now)
     old = stale.count()
-    if old and seen < MIN_KEEP_RATIO * before:  # Quelle wirkt unvollständig: nichts löschen
+    if old and seen < MIN_KEEP_RATIO * before:  # source looks incomplete: delete nothing
         return {"upserted": seen, "deleted": 0, "delete_skipped": old}
     return {"upserted": seen, "deleted": stale.delete()[0], "delete_skipped": 0}
 
@@ -135,9 +135,9 @@ def _get(url, params=None, retries=3, timeout=60):
         try:
             res = requests.get(url, params=params, headers=UA, timeout=timeout)
             if res.status_code == 400 and params and "cardset" in params:
-                return []  # YGOPRODeck: 400 statt leerer Liste bei leerem Set
+                return []  # YGOPRODeck: 400 instead of an empty list for an empty set
             if not res.ok:
-                raise SyncError(f"{url} fehlgeschlagen ({res.status_code})")
+                raise SyncError(f"{url} failed ({res.status_code})")
             return res.json() if params is None and "cardsets" in url else res.json().get("data", [])
         except (requests.RequestException, ValueError, SyncError):
             if attempt == retries:
@@ -146,12 +146,12 @@ def _get(url, params=None, retries=3, timeout=60):
 
 
 def sync_ygoprodeck(delay=0.4, progress=lambda *_: None) -> dict:
-    """misc=yes liefert für stark nachgedruckte Karten unvollständige card_sets - vollständig nur je Set (cardset=)."""
+    """misc=yes returns incomplete card_sets for heavily reprinted cards - complete only per set (cardset=)."""
     now = timezone.now()
     cards = {c["id"]: ygo_card(c, now) for c in _get("https://db.ygoprodeck.com/api/v7/cardinfo.php", {"misc": "yes"})
              if isinstance(c.get("id"), int)}
     if not cards:
-        raise SyncError("YGOPRODeck lieferte 0 Karten - nichts gelöscht")
+        raise SyncError("YGOPRODeck returned 0 cards - nothing deleted")
     codes, failed = {}, 0
     sets = _get("https://db.ygoprodeck.com/api/v7/cardsets.php")
     for i, s in enumerate(sets):
@@ -159,7 +159,7 @@ def sync_ygoprodeck(delay=0.4, progress=lambda *_: None) -> dict:
             for raw in _get("https://db.ygoprodeck.com/api/v7/cardinfo.php", {"cardset": s["set_name"]}):
                 if not isinstance(raw.get("id"), int):
                     continue
-                cards.setdefault(raw["id"], ygo_card(raw, now))  # Karten, die im misc=yes-Dump fehlen (FK!)
+                cards.setdefault(raw["id"], ygo_card(raw, now))  # cards missing from the misc=yes dump (FK!)
                 for c in ygo_codes(raw):
                     codes[c.set_code] = c
         except (requests.RequestException, ValueError, SyncError):
@@ -171,7 +171,7 @@ def sync_ygoprodeck(delay=0.4, progress=lambda *_: None) -> dict:
         _upsert(YgoCard, list(cards.values()))
         _upsert(YgoPrintCode, list(codes.values()))
         deleted = 0
-        if not failed:  # nur nach vollständigem Lauf aufräumen
+        if not failed:  # only clean up after a complete run
             deleted = YgoCard.objects.filter(synced_at__lt=now).delete()[0]
             deleted += YgoPrintCode.objects.exclude(set_code__in=list(codes)).delete()[0]
     return {"cards": len(cards), "print_codes": len(codes), "sets_failed": failed, "deleted": deleted}

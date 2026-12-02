@@ -1,6 +1,6 @@
 from django.db import migrations
 
-# Gleiche UUIDs wie in Supabase (public.games), damit game_id aus dem Frontend 1:1 passt.
+# Same UUIDs as in Supabase (public.games) so that game_id from the frontend matches 1:1.
 GAMES = [
     ("71074770-8c43-4e23-926e-e6a97f53670d", "mtg", "Magic: The Gathering"),
     ("0e75283e-739f-474c-96f3-510e776c6977", "pokemon", "Pokémon"),

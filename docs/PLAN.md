@@ -1,82 +1,82 @@
-# Django/DRF-Backend als paralleles Backup zu Supabase
+# Django/DRF backend as a parallel backup to Supabase
 
 ## Context
-Weniger Abhängigkeit von Supabase. Entscheidungen: **Dual-Write aus Angular**, Umfang **inkl. Auth/Invites/Secrets/Avatare**, **eigenes Repo** (`mtg-vault-backend`), erst **lokal per Docker Compose**. Supabase bleibt vorerst Source of Truth; Django ist Schatten-DB mit dem Ziel: **fällt Supabase aus, komme ich trotzdem an alle meine Karten** (Sammlung, Decks, Wunschliste, inkl. Kartennamen/Bilder). Später wird Django **primäre DB auf der NAS** – der Cutover selbst ist nicht Teil dieses Plans, aber alles wird dafür vorbereitet: Compose-Setup env-getrieben und NAS-portabel (Volumes für Postgres/Media, keine lokalen Pfade hartkodiert), Modelle/PKs 1:1 zu Supabase, damit der Umzug ein Daten-Dump statt Migration wird. Bis die NAS steht, läuft alles lokal.
+Less dependence on Supabase. Decisions: **dual-write from Angular**, scope **including auth/invites/secrets/avatars**, **own repo** (`mtg-vault-backend`), first **local via Docker Compose**. Supabase stays the source of truth for now; Django is a shadow DB with the goal: **if Supabase goes down, I can still reach all my cards** (collection, decks, wishlist, incl. card names/images). Later Django becomes the **primary DB on the NAS** – the cutover itself is not part of this plan, but everything is prepared for it: env-driven, NAS-portable Compose setup (volumes for Postgres/media, no hard-coded local paths), models/PKs 1:1 to Supabase so the move is a data dump instead of a migration. Until the NAS exists, everything runs locally.
 
-Ist-Stand (erkundet): Angular spricht Supabase über `SupabaseService.client` (`core/services/supabase.service.ts`). Betroffene Services: `collection.service.ts`, `deck.service.ts`, `wishlist.service.ts`, `auth.service.ts` (Passwort/Google/Anonym, Avatar-Storage, `user_metadata`), `user-secrets.service.ts` (Vault-RPCs). Kein Realtime. Tabellen: `games, collection_cards, decks, deck_cards, wishlist, invite_codes, invite_redemptions, invited_users` + Vault + Storage-Bucket `avatars`. Schema-Quelle: `supabase/schema.sql`. RLS (`auth.uid() = user_id`) muss in DRF per Queryset-Filter nachgebaut werden.
+Current state (explored): Angular talks to Supabase through `SupabaseService.client` (`core/services/supabase.service.ts`). Affected services: `collection.service.ts`, `deck.service.ts`, `wishlist.service.ts`, `auth.service.ts` (password/Google/anonymous, avatar storage, `user_metadata`), `user-secrets.service.ts` (Vault RPCs). No realtime. Tables: `games, collection_cards, decks, deck_cards, wishlist, invite_codes, invite_redemptions, invited_users` + Vault + storage bucket `avatars`. Schema source: `supabase/schema.sql`. RLS (`auth.uid() = user_id`) has to be rebuilt in DRF via queryset filters.
 
-## Phasen
+## Phases
 
-**0 – Scaffold** (`mtg-vault-backend/`): Django + DRF, `django-environ`, `psycopg`, `django-cors-headers`, pytest-django; `docker-compose.yml` (django + postgres 16), `.env.example`, Healthcheck-Endpoint.
+**0 – Scaffold** (`mtg-vault-backend/`): Django + DRF, `django-environ`, `psycopg`, `django-cors-headers`, pytest-django; `docker-compose.yml` (django + postgres 16), `.env.example`, health check endpoint.
 
-**1 – Modelle** (1:1 zu `schema.sql`, **gleiche UUIDs als PKs**, damit Sync idempotent ist):
-- `User` (Custom, PK = Supabase-`auth.users.id`, `is_anonymous`, `provider`, `user_metadata` JSON, `password` = importierter bcrypt-Hash)
-- `Game`, `CollectionCard` (Dedup-Constraint als `UniqueConstraint` mit `Coalesce(set_code,'')` wie Migration 042, `quantity > 0` Check), `Deck`, `DeckCard`, `WishlistItem`
+**1 – Models** (1:1 to `schema.sql`, **same UUIDs as PKs** so the sync is idempotent):
+- `User` (custom, PK = Supabase `auth.users.id`, `is_anonymous`, `provider`, `user_metadata` JSON, `password` = imported bcrypt hash)
+- `Game`, `CollectionCard` (dedup constraint as `UniqueConstraint` with `Coalesce(set_code,'')` like migration 042, `quantity > 0` check), `Deck`, `DeckCard`, `WishlistItem`
 - `InviteCode`, `InviteRedemption`, `InvitedUser`
-- `UserSecret` (Wert mit Fernet verschlüsselt, Key aus Env) – Pendant zu Vault
-- `Avatar` als `FileField` (Media-Volume)
-- Kartendaten bleiben **nicht** in der DB (Projektkonvention: nur `card_id` + `game_id`).
+- `UserSecret` (value encrypted with Fernet, key from env) – counterpart to Vault
+- `Avatar` as a `FileField` (media volume)
+- Card data is **not** stored in the DB (project convention: only `card_id` + `game_id`).
 
-**2 – Auth (nur Verifikation)**: `SupabaseJWTAuthentication` (DRF) prüft das Supabase-Access-Token (JWKS bzw. JWT-Secret aus Env), `get_or_create` des Users per `sub`. Angular loggt weiter über Supabase ein – kein neues Credential im Frontend. Eigener Login (SimpleJWT + Google-OAuth) ist Cutover-Thema; Voraussetzung dafür wird in Phase 5 mitgeschaffen (Hash-Import).
+**2 – Auth (verification only)**: `SupabaseJWTAuthentication` (DRF) verifies the Supabase access token (JWKS or JWT secret from env), `get_or_create` of the user by `sub`. Angular keeps signing in through Supabase – no new credential in the frontend. Own login (SimpleJWT + Google OAuth) is a cutover topic; the prerequisite for it is created in phase 5 (hash import).
 
-**3 – DRF-API**: `ModelViewSet`s mit `get_queryset().filter(user=request.user)` und Pflicht-`game`-Filter (Konvention „immer game_id“). Schreib-Endpoints sind **idempotent per Client-ID** (`PUT /collection-cards/{uuid}/` = upsert), weil Dual-Write erst nach Supabase-Erfolg sendet und dessen Row-ID mitgibt → Retries sind gefahrlos. Zusätzlich Bulk-Endpoint für `addCards`, Delete-by-`(game, card_id)` und Delete-Account (Pendant zu `delete_unprivileged_account`). Eigene Pagination statt Supabase-1000-Zeilen-Limit.
+**3 – DRF API**: `ModelViewSet`s with `get_queryset().filter(user=request.user)` and a mandatory `game` filter (convention "always game_id"). Write endpoints are **idempotent by client ID** (`PUT /collection-cards/{uuid}/` = upsert), because the dual-write only sends after Supabase succeeded and passes along its row ID → retries are harmless. Additionally a bulk endpoint for `addCards`, delete by `(game, card_id)` and delete account (counterpart to `delete_unprivileged_account`). Own pagination instead of Supabase's 1000-row limit.
 
-**4 – Angular Dual-Write**: kleiner `BackupSyncService` (nur wenn `environment.backupApiUrl` gesetzt = Feature-Flag). Muster: Supabase-Call zuerst → bei Erfolg Spiegel-Call, **fire-and-forget**, fehlgeschlagene Jobs in persistente Retry-Queue (localStorage/IndexedDB, wie `pendingItems`-Muster mit sessionStorage) mit Backoff. Django-Fehler dürfen die UX nie blockieren. In `collection.service.ts` (`upsertOne`, `updateEntry`, `deleteEntry`, Undo-Pfade), `deck.service.ts`, `wishlist.service.ts`, `auth.service.ts` (Profil/Avatar), `user-secrets.service.ts` einhängen. Anonyme Demo-Gäste werden **nicht** gespiegelt (Supabase löscht sie stündlich per cron).
+**4 – Angular dual-write**: small `BackupSyncService` (only when `environment.backupApiUrl` is set = feature flag). Pattern: Supabase call first → on success the mirror call, **fire-and-forget**, failed jobs go into a persistent retry queue (localStorage/IndexedDB, like the `pendingItems` pattern with sessionStorage) with backoff. Django errors must never block the UX. Hook into `collection.service.ts` (`upsertOne`, `updateEntry`, `deleteEntry`, undo paths), `deck.service.ts`, `wishlist.service.ts`, `auth.service.ts` (profile/avatar), `user-secrets.service.ts`. Anonymous demo guests are **not** mirrored (Supabase deletes them hourly via cron).
 
-**5 – Backfill & Reconcile** (nötig, da Dual-Write nur Neues erfasst): Management-Commands `import_from_supabase` (idempotente Upserts per UUID; Quelle: direkter DB-Zugriff bzw. Management-API-`database/query` – beides funktioniert laut Session-Notizen) und `reconcile` (Counts + Checksummen je User/Tabelle, Report der Abweichungen). Importiert auch:
-  - **Passwörter**: Supabase-bcrypt-Hashes (`$2a$…`) → Django-`BCryptPasswordHasher`-Format (`bcrypt$$2a$…`), Google-Accounts ohne Passwort.
+**5 – Backfill & reconcile** (needed because the dual-write only captures new data): management commands `import_from_supabase` (idempotent upserts by UUID; source: direct DB access or management API `database/query` – both work according to session notes) and `reconcile` (counts + checksums per user/table, report of the differences). Also imports:
+  - **Passwords**: Supabase bcrypt hashes (`$2a$…`) → Django `BCryptPasswordHasher` format (`bcrypt$$2a$…`), Google accounts without a password.
   - **Secrets**: `vault.decrypted_secrets` → Fernet.
-  - **Avatare**: Storage-Objekte herunterladen.
-  Danach regelmäßig als Drift-Korrektur (Cron/Compose-Service).
+  - **Avatars**: download the storage objects.
+  Afterwards regularly as drift correction (cron/Compose service).
 
-**6 – Karten-Mirrors (jetzt Pflicht, nicht optional)**: Für „trotzdem an alle Karten kommen“ braucht Django Namen/Bilder/Preise, und die App liest sie aus `scryfall_cards`/`ygoprodeck_cards`/`ygoprodeck_print_codes` (Supabase-Tabellen + RPCs `scryfall_cards_by_name`, `scryfall_cards_localized`, `match_yugioh_*`). Also: Modelle + Import (aus Supabase oder direkt aus den Sync-Scripts `scripts/sync-*.mjs`-Logik) und DRF-Endpoints als Gegenstück zu den RPCs (pg_trgm/fuzzystrmatch im Compose-Postgres aktivieren).
+**6 – Card mirrors (now mandatory, not optional)**: To "still reach all cards", Django needs names/images/prices, and the app reads them from `scryfall_cards`/`ygoprodeck_cards`/`ygoprodeck_print_codes` (Supabase tables + RPCs `scryfall_cards_by_name`, `scryfall_cards_localized`, `match_yugioh_*`). So: models + import (from Supabase or directly from the logic of the sync scripts `scripts/sync-*.mjs`) and DRF endpoints as counterparts to the RPCs (enable pg_trgm/fuzzystrmatch in the Compose Postgres).
 
-**7 – Read-Failover im Angular-Client (Flag)**: Wenn Supabase nicht erreichbar ist (Netzwerkfehler/5xx), liest der Client Sammlung/Decks/Wunschliste/Kartendaten aus der Django-API (nur lesen, „Offline-/Backup-Modus“-Hinweis, kein Schreiben ins Backup als Primär). Realistisch erst sinnvoll, wenn Django von unterwegs erreichbar ist, d. h. mit NAS + HTTPS/VPN; bis dahin nutzbar am Dev-Rechner.
+**7 – Read failover in the Angular client (flag)**: When Supabase is unreachable (network error/5xx), the client reads collection/decks/wishlist/card data from the Django API (read-only, "offline/backup mode" notice, no writing to the backup as primary). Realistically only useful once Django is reachable from outside, i.e. with NAS + HTTPS/VPN; until then usable on the dev machine.
 
-## Tests / Verifikation
-- Backend: pytest für Modelle (Dedup-Constraint inkl. NULL-`set_code`), Ownership-Isolation zwischen zwei Usern, JWT-Auth (gültig/abgelaufen/fremder Key), idempotentes PUT, Hash-Konvertierung (Login mit importiertem Hash).
-- `docker compose up` → `/health`, dann `import_from_supabase` gegen Prod (read-only) und `reconcile` = 0 Abweichungen.
-- Angular: Vitest für `BackupSyncService` (Queue, Retry, Flag aus); manuell im Browser: Karte hinzufügen/ändern/löschen → in Django-Admin sichtbar; Django-Container stoppen → App funktioniert, Queue füllt sich und leert sich nach Neustart.
-- `tsc`/`ng build` bleiben grün.
+## Tests / verification
+- Backend: pytest for models (dedup constraint incl. NULL `set_code`), ownership isolation between two users, JWT auth (valid/expired/foreign key), idempotent PUT, hash conversion (sign-in with an imported hash).
+- `docker compose up` → `/health`, then `import_from_supabase` against prod (read-only) and `reconcile` = 0 differences.
+- Angular: Vitest for `BackupSyncService` (queue, retry, flag off); manually in the browser: add/change/delete a card → visible in the Django admin; stop the Django container → app keeps working, the queue fills and drains after a restart.
+- `tsc`/`ng build` stay green.
 
-## Offene Risiken
-- **Dual-Write driftet** bei Queue-Verlust (Tab geschlossen) → Phase 5 Reconcile ist Pflicht, kein Nice-to-have.
-- **Klartext-Secrets** (Gemini-Keys) gehen zusätzlich ans Django; nur mit Fernet-Key aus Env, nie im Repo. `*.env`-Dateien mit Service-Role/PAT liegen laut Notizen im Angular-Source-Tree – gehören nicht ins neue Repo.
-- Passwort-Hash-Export braucht DB-Zugriff mit `auth`-Schema-Rechten (Service-Role reicht nicht über PostgREST).
-- Edge-Function-Proxies (Moxfield, EDHREC, Gemini …) und Cron-Sync bleiben vorerst bei Supabase.
+## Open risks
+- **Dual-write drifts** when the queue is lost (tab closed) → phase 5 reconcile is mandatory, not a nice-to-have.
+- **Plaintext secrets** (Gemini keys) additionally go to Django; only with a Fernet key from env, never in the repo. `*.env` files with service role/PAT are, per notes, located in the Angular source tree – they do not belong into the new repo.
+- Password hash export needs DB access with `auth` schema rights (the service role is not enough via PostgREST).
+- Edge function proxies (Moxfield, EDHREC, Gemini …) and the cron sync stay at Supabase for now.
 
 
 ---
 
-# Teil 2: Django wird Primärsystem (Supabase = warmes Backup)
+# Part 2: Django becomes the primary system (Supabase = warm backup)
 
-**Ziel (Entscheidung 2026-12-02):** Das Backend läuft eigenständig auf der NAS und übernimmt ALLE Aufgaben von Supabase; Supabase bleibt als Backup. Die Phasen 0–7 (Backup + Read-Failover) sind die Grundlage.
-**Entscheidungen:** Angular spricht Django über einen **eigenen Django-Client** (keine Supabase-kompatible Nachbildung). NAS-Erreichbarkeit (Cloudflare Tunnel / Portfreigabe / VPN) ist **offen** und muss vor Phase 13 entschieden werden. Es gibt nur 1 echten User → Datenmigration trivial, UUIDs bleiben identisch (kein Re-Mapping).
+**Goal (decision 2026-12-02):** The backend runs standalone on the NAS and takes over ALL tasks of Supabase; Supabase stays as the backup. Phases 0–7 (backup + read failover) are the foundation.
+**Decisions:** Angular talks to Django through an **own Django client** (no Supabase-compatible emulation). NAS reachability (Cloudflare Tunnel / port forwarding / VPN) is **open** and has to be decided before phase 13. There is only 1 real user → data migration is trivial, UUIDs stay identical (no re-mapping).
 
-## Was Supabase heute tut → was Django braucht
+## What Supabase does today → what Django needs
 | Supabase | Django |
 |---|---|
-| PostgREST Schreiben (insert/update/upsert/delete, Bulk, by-card) | vollständige Schreib-API (Teile aus Phase 3 vorhanden) |
-| Auth: Google, Passwort, Demo (anonym), Invites, JWT | eigener Token-Aussteller (ES256 + JWKS), Google-ID-Token-Login, Passwort, Gast, Refresh/Logout |
-| RPCs: `verify_invite_code`, `redeem_invite_for_current_user`, `delete_unprivileged_account`, `has_user_secret`, `set_user_secret` | Endpoints (delete/secrets teils vorhanden) |
-| 7 Edge Functions: moxfield, edhrec, mtgo, scryfall, ygoprodeck-decks, commanderspellbook, gemini-ocr | Proxy-Views (Allowlists, Caching, Gemini-Key aus `UserSecret`) |
-| Cron/GitHub-Actions: Scryfall-/YGOPRODeck-Sync, Gast-Cleanup | Scheduler-Container auf der NAS, Sync direkt von den Upstream-Quellen |
-| Storage `avatars` | Auslieferung aus dem Media-Volume |
+| PostgREST writes (insert/update/upsert/delete, bulk, by-card) | complete write API (parts exist from phase 3) |
+| Auth: Google, password, demo (anonymous), invites, JWT | own token issuer (ES256 + JWKS), Google ID token login, password, guest, refresh/logout |
+| RPCs: `verify_invite_code`, `redeem_invite_for_current_user`, `delete_unprivileged_account`, `has_user_secret`, `set_user_secret` | endpoints (delete/secrets partly exist) |
+| 7 edge functions: moxfield, edhrec, mtgo, scryfall, ygoprodeck-decks, commanderspellbook, gemini-ocr | proxy views (allowlists, caching, Gemini key from `UserSecret`) |
+| Cron/GitHub Actions: Scryfall/YGOPRODeck sync, guest cleanup | scheduler container on the NAS, sync straight from the upstream sources |
+| Storage `avatars` | serving from the media volume |
 
-## Frontend-Architektur
-Services greifen heute direkt auf `supabase.client` zu (`from`, `rpc`, `functions.invoke`, `auth`, `storage`). Neu: ein **Backend-Port** pro Domäne (Collection, Decks, Wishlist, Kartenkatalog/RPCs, Auth, Profil, Secrets, Proxies) mit zwei Implementierungen (`SupabaseBackend` = bestehender Code verschoben, `DjangoBackend`). Umschalter `environment.primaryBackend` + Failover-Richtung. Umbau schrittweise (Strangler), je Domäne ein Commit, Tests laufen gegen beide Implementierungen (Vertragstests). Der bisherige `failoverFetch` entfällt, sobald Django der primäre Client ist.
+## Frontend architecture
+Services access `supabase.client` directly today (`from`, `rpc`, `functions.invoke`, `auth`, `storage`). New: one **backend port** per domain (collection, decks, wishlist, card catalog/RPCs, auth, profile, secrets, proxies) with two implementations (`SupabaseBackend` = existing code moved, `DjangoBackend`). Switch `environment.primaryBackend` + failover direction. Refactor step by step (strangler), one commit per domain, tests run against both implementations (contract tests). The former `failoverFetch` goes away once Django is the primary client.
 
-## Phasen
-- **8 Schreib-API + RPCs vollständig** (Invite-Endpoints, Account löschen, Secrets, Bulk, by-card); Vertragstests.
-- **9 Auth** (kritischer Pfad): eigener ES256-Schlüssel + JWKS, `/auth/login`, `/auth/google` (Google-ID-Token via Google Identity Services, serverseitig geprüft), `/auth/guest`, `/auth/refresh`, `/auth/logout` (Refresh-Tokens gehasht). **Übergangszeit: Django akzeptiert Supabase- UND eigene Tokens**, gleiche User-UUIDs → nahtloser Wechsel.
-- **10 Edge Functions → Django** (7 Proxies).
-- **11 Scheduler**: Karten-Sync direkt von Scryfall/YGOPRODeck (Logik aus `scripts/sync-*.mjs`), Gast-Cleanup, `reconcile`, DB-Backup.
-- **12 Avatare** aus dem Media-Volume.
-- **13 NAS-Betrieb**: Compose-Stack, HTTPS/Reverse-Proxy, Erreichbarkeit (offen), CORS, Postgres-Backups, Monitoring, Update-Prozess.
-- **14 Cutover + Umkehr**: Einfrieren, finaler `reconcile`, Flag umlegen; Django → Supabase als Spiegel (Outbox/periodischer Push mit schreibfähigem Supabase-Zugang), Failover dreht die Richtung (Supabase springt nur lesend ein).
+## Phases
+- **8 Complete write API + RPCs** (invite endpoints, delete account, secrets, bulk, by-card); contract tests.
+- **9 Auth** (critical path): own ES256 key + JWKS, `/auth/login`, `/auth/google` (Google ID token via Google Identity Services, verified server-side), `/auth/guest`, `/auth/refresh`, `/auth/logout` (refresh tokens hashed). **Transition period: Django accepts Supabase AND own tokens**, same user UUIDs → seamless switch.
+- **10 Edge functions → Django** (7 proxies).
+- **11 Scheduler**: card sync straight from Scryfall/YGOPRODeck (logic from `scripts/sync-*.mjs`), guest cleanup, `reconcile`, DB backup.
+- **12 Avatars** from the media volume.
+- **13 NAS operation**: Compose stack, HTTPS/reverse proxy, reachability (open), CORS, Postgres backups, monitoring, update process.
+- **14 Cutover + reversal**: freeze, final `reconcile`, flip the flag; Django → Supabase as a mirror (outbox/periodic push with a write-capable Supabase credential), failover flips the direction (Supabase only steps in read-only).
 
-## Risiken / offene Punkte
-- Auth ist der Langläufer (Google-Flow, Token-Rotation, Gast-Login, Sicherheit). Nicht selbst Kryptografie erfinden: bewährte Bibliotheken (PyJWT, google-auth).
-- Cutover erst, wenn Django mit HTTPS erreichbar ist und Backups verifiziert wiederhergestellt wurden.
-- Für den Rückwärts-Spiegel nach Supabase braucht die NAS ein Schreib-Credential (Service-Role-Key) → Secret nur in der NAS-`.env`, nie im Repo.
-- Edge Functions mit externen Abhängigkeiten (Moxfield-Header, Gemini) brauchen jeweils Live-Verifikation.
+## Risks / open points
+- Auth is the long runner (Google flow, token rotation, guest login, security). Do not invent cryptography: proven libraries (PyJWT, google-auth).
+- Cutover only once Django is reachable via HTTPS and backups have been verified as restorable.
+- For the reverse mirror to Supabase the NAS needs a write credential (service role key) → secret only in the NAS `.env`, never in the repo.
+- Edge functions with external dependencies (Moxfield header, Gemini) each need live verification.

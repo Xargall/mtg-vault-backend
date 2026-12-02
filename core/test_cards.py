@@ -34,7 +34,7 @@ def test_filters_and_postgrest_shape(api):
     sc("Lightning Helix", lang="de")
     r = api.get("/api/scryfall-cards/?name__istartswith=lightning&lang=en").json()
     assert [c["name"] for c in r["results"]] == ["Lightning Bolt"]
-    assert r["results"][0]["price_eur"] == 0.5 and r["results"][0]["color_identity"] == []  # Zahl statt String
+    assert r["results"][0]["price_eur"] == 0.5 and r["results"][0]["color_identity"] == []  # number instead of string
     assert api.get("/api/scryfall-cards/?name__in=Lightning Bolt&name__in=Lightning Helix").json()["count"] == 2
     assert api.get("/api/scryfall-cards/?nope=1").status_code == 400
     assert api.get("/api/scryfall-cards/?name__regex=x").status_code == 400
@@ -52,9 +52,9 @@ def test_ygo_def_column_and_print_codes(api):
 
 def test_rpc_by_name_front_face_and_art_series_exclusion(api):
     sc("Sea Gate Restoration // Sea Gate, Reborn")
-    sc("Sea Gate Restoration // Sea Gate Restoration")  # Art-Series-Form: nie ein Treffer über den Vorderseitennamen
+    sc("Sea Gate Restoration // Sea Gate Restoration")  # art-series form: never a hit via the front-face name
     sc("Bolt", printed_name="Blitz", released_at="2020-01-01")
-    sc("Bolt", released_at="2019-01-01")  # ohne printed_name gewinnt trotz älterem Datum
+    sc("Bolt", released_at="2019-01-01")  # the one without printed_name wins despite the older date
     r = api.post("/api/rpc/scryfall-cards-by-name/", {"names": ["Sea Gate Restoration", "Bolt"]}, format="json").json()
     assert sorted(c["name"] for c in r) == ["Bolt", "Sea Gate Restoration // Sea Gate, Reborn"]
     assert next(c for c in r if c["name"] == "Bolt")["printed_name"] is None
@@ -83,7 +83,7 @@ class FakeSource:
     def __init__(self, tables):
         self.tables = tables
 
-    def query(self, sql):  # nur das Keyset-Paging-Muster aus card_sync
+    def query(self, sql):  # only the keyset paging pattern from card_sync
         import re
         table = re.search(r"public\.(\w+)", sql).group(1)
         pk = re.search(r"order by t\.(\w+)", sql).group(1)
@@ -100,7 +100,7 @@ def ygo(i):
 
 
 def test_sync_upserts_pages_and_removes_stale():
-    YgoCard.objects.create(id=99, name="Weg", card_type="Trap")  # existiert in Supabase nicht mehr
+    YgoCard.objects.create(id=99, name="Gone", card_type="Trap")  # no longer exists in Supabase
     rows = {"ygoprodeck_cards": [{**ygo(i), "def": 7 if i == 1 else None} for i in range(1, 6)],
             "ygoprodeck_print_codes": [{"set_code": "A-1", "card_id": 1, "set_name": None, "set_rarity": None}]}
     stats = sync_cards(FakeSource(rows))
@@ -114,9 +114,9 @@ def test_sync_refuses_empty_source_and_schema_drift():
     with pytest.raises(SourceError):
         sync_cards(FakeSource({}))
     assert YgoCard.objects.filter(id=1).exists()
-    with pytest.raises(SourceError, match="Schema-Drift"):
+    with pytest.raises(SourceError, match="schema drift"):
         sync_cards(FakeSource({"ygoprodeck_cards": [{**ygo(1), "neue_spalte": 1}]}))
-    assert YgoCard.objects.get(id=1).name == "Keep"  # Transaktion zurückgerollt
+    assert YgoCard.objects.get(id=1).name == "Keep"  # transaction rolled back
 
 
 def test_iregex_and_not_istartswith_filters(api):
@@ -124,6 +124,6 @@ def test_iregex_and_not_istartswith_filters(api):
     sc("Ring of Sol", type_line="Basic Land — Forest")
     sc("Console", type_line="Artifact")
     names = lambda q: {r["name"] for r in api.get(f"/api/scryfall-cards/?{q}").json()["results"]}
-    assert names(r"name__iregex=\ysol") == {"Sol Ring", "Ring of Sol"}  # Wortgrenze: nicht "Console"
+    assert names(r"name__iregex=\ysol") == {"Sol Ring", "Ring of Sol"}  # word boundary: not "Console"
     assert names("type_line__not_istartswith=Basic Land") == {"Sol Ring", "Console"}
     assert api.get("/api/scryfall-cards/?name__iregex=" + "a" * 101).status_code == 400

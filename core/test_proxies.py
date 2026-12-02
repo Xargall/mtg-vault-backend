@@ -37,7 +37,7 @@ def api():
 
 @pytest.fixture
 def upstream():
-    """Fängt jeden ausgehenden HTTP-Aufruf ab; `calls` enthält (Methode, URL, kwargs)."""
+    """Intercepts every outgoing HTTP call; `calls` holds (method, URL, kwargs)."""
     state = {"calls": [], "resp": Resp({})}
 
     def fake(method, url, **kw):
@@ -66,19 +66,19 @@ def test_all_proxies_require_login():
 def test_upstream_errors_map_to_status_and_german_messages(api, upstream):
     upstream["resp"] = Resp({}, status=403)
     r = post(api, "edhrec", {"path": "pages/top/salt.json"})
-    assert r.status_code == 403 and r.json() == {"error": "EDHREC-Anfrage fehlgeschlagen (403)"}
+    assert r.status_code == 403 and r.json() == {"error": "EDHREC request failed (403)"}
     upstream["resp"] = requests.Timeout()
     r = post(api, "edhrec", {"path": "pages/top/salt.json"})
-    assert r.status_code == 504 and "zu lange" in r.json()["error"]
+    assert r.status_code == 504 and "timed out" in r.json()["error"]
     upstream["resp"] = requests.ConnectionError()
-    assert post(api, "edhrec", {"path": "pages/top/salt.json"}).json() == {"error": "Netzwerkfehler bei EDHREC-Anfrage"}
+    assert post(api, "edhrec", {"path": "pages/top/salt.json"}).json() == {"error": "Network error during EDHREC request"}
 
 
 # ---------------------------------------------------------------- EDHREC
 def test_edhrec_allowlist_and_404_becomes_empty_page(api, upstream):
     for bad in ("../etc/passwd", "pages/other/x.json", "pages/commanders/UPPER.json", "https://evil.test/x", None, 5):
         assert post(api, "edhrec", {"path": bad}).status_code == 400
-    assert not upstream["calls"]  # nichts verlässt das System
+    assert not upstream["calls"]  # nothing leaves the system
     upstream["resp"] = Resp({}, status=404)
     assert post(api, "edhrec", {"path": "pages/commanders/atraxa-praetors-voice.json"}).json() == {
         "container": {"json_dict": {"cardlists": []}}}
@@ -101,7 +101,7 @@ def test_commanderspellbook_validates_like_the_function(api, upstream):
     assert post(api, "commanderspellbook", {**ok, "commanders": [{"card": "x" * 257, "quantity": 1}]}).status_code == 400
     extra = {**ok, "evil": 1}
     post(api, "commanderspellbook", extra)
-    assert set(upstream["calls"][-1][2]["json"]) == {"main", "commanders"}  # nur die zwei Felder gehen raus
+    assert set(upstream["calls"][-1][2]["json"]) == {"main", "commanders"}  # only the two fields go out
 
 
 # ---------------------------------------------------------------- Moxfield
@@ -118,7 +118,7 @@ def test_moxfield_needs_secret_ua_and_validates(api, upstream):
         assert upstream["calls"][-1][1] == "https://api2.moxfield.com/v3/decks/all/abc_DEF-1"
         for bad in ({"fmt": "Commander!"}, {"fmt": "x", "hubName": "<script>"}, {"mode": "deck", "deckId": "../x"}, {"mode": "deck"}):
             assert post(api, "moxfield", bad).status_code == 400
-        assert "SECRET-UA" not in json.dumps(post(api, "moxfield", {"fmt": "BAD"}).json())  # nie in Antworten
+        assert "SECRET-UA" not in json.dumps(post(api, "moxfield", {"fmt": "BAD"}).json())  # never in responses
 
 
 # ---------------------------------------------------------------- YGOPRODeck
@@ -170,7 +170,7 @@ def test_scryfall_relays_path_query_and_status_but_only_to_its_host(api, upstrea
     method, url, kw = upstream["calls"][0]
     assert url == "https://api.scryfall.com/cards/named?exact=Sol+Ring&set=c21" and "TCGVault" in kw["headers"]["User-Agent"]
     upstream["resp"] = Resp({"object": "error"}, status=404, headers={"content-type": "application/json"})
-    assert api.get("/api/proxy/scryfall/cards/zzz").status_code == 404  # Status wird durchgereicht
+    assert api.get("/api/proxy/scryfall/cards/zzz").status_code == 404  # status is passed through
     n = len(upstream["calls"])
     for bad in ("cards/../../x", "cards/%00", "http://evil.test", "a b"):
         assert api.get(f"/api/proxy/scryfall/{bad}").status_code in (400, 404)
@@ -221,7 +221,7 @@ def test_gemini_validation_prompts_and_key_test(api, upstream):
     from core import gemini_prompts as p
     assert "Pokémon" in p.POKEMON_PROMPT and "UNKNOWN" in p.MTG_PROMPT and "SDAZ-DE001" in p.YUGIOH_PROMPT
     with patch("core.proxies.requests.get", return_value=Resp({}, status=400)):
-        assert post(api, "gemini", {"testApiKey": "bad"}).json() == {"valid": False, "error": "Ungültiger API Key"}
+        assert post(api, "gemini", {"testApiKey": "bad"}).json() == {"valid": False, "error": "Invalid API key"}
     with patch("core.proxies.requests.get", return_value=Resp({})) as g:
         assert post(api, "gemini", {"testApiKey": "good"}).json() == {"valid": True}
         assert g.call_args.kwargs["headers"] == {"x-goog-api-key": "good"}

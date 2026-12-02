@@ -1,5 +1,5 @@
-"""Pendant zu verify_invite_code / redeem_invite_for_current_user (Supabase). verify läuft VOR der Registrierung
-(kein Login) und wird deshalb pro IP gedrosselt, damit Invite-Codes nicht durchprobiert werden können."""
+"""Counterpart to verify_invite_code / redeem_invite_for_current_user (Supabase). verify runs BEFORE registration
+(no login) and is therefore throttled per IP so invite codes cannot be brute-forced."""
 import uuid
 from datetime import timedelta
 
@@ -13,7 +13,7 @@ from rest_framework.throttling import AnonRateThrottle
 
 from .models import InvitedUser, InviteCode, InviteRedemption
 
-REDEMPTION_TTL = timedelta(minutes=15)  # wie Supabase: expires_at = now() + 15 min
+REDEMPTION_TTL = timedelta(minutes=15)  # like Supabase: expires_at = now() + 15 min
 
 
 class InviteVerifyThrottle(AnonRateThrottle):

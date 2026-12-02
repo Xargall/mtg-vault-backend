@@ -1,4 +1,4 @@
-"""Prüfsummen der Nutzerdaten - beweist, dass ein Umzug/Restore nichts verändert oder verloren hat."""
+"""Checksums of the user data - proves that a move/restore changed or lost nothing."""
 import hashlib
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 from django.apps import apps
 from django.conf import settings
 
-# Karten-Mirrors fehlen bewusst im Backup (per Sync neu aufbaubar) und werden nur gezählt, nicht verglichen
+# Card mirrors are deliberately missing from the backup (rebuildable via sync) and are only counted, not compared
 INFO_ONLY = {"ScryfallCard", "YgoCard", "YgoPrintCode", "JobRun"}
 
 

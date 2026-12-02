@@ -1,6 +1,6 @@
-"""1:1 zu supabase/schema.sql (Frontend-Repo). PKs sind UUIDs und werden vom
-Sync mit den Supabase-IDs befüllt; created_at hat default statt auto_now_add,
-damit Importe den Originalzeitpunkt übernehmen können."""
+"""1:1 to supabase/schema.sql (frontend repo). PKs are UUIDs and are filled by the
+sync with the Supabase IDs; created_at has a default instead of auto_now_add
+so imports can keep the original timestamp."""
 import uuid
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
@@ -32,10 +32,10 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)  # = auth.users.id
     email = models.EmailField(unique=True, null=True, blank=True)
-    is_guest = models.BooleanField(default=False)  # Supabase is_anonymous (Name frei, AbstractBaseUser.is_anonymous ist belegt)
+    is_guest = models.BooleanField(default=False)  # Supabase is_anonymous (free naming, AbstractBaseUser.is_anonymous is taken)
     provider = models.CharField(max_length=32, blank=True)  # app_metadata.provider, z. B. 'email' | 'google'
     user_metadata = models.JSONField(default=dict, blank=True)
-    google_sub = models.CharField(max_length=64, unique=True, null=True, blank=True)  # Google-Identität, stabiler als die E-Mail
+    google_sub = models.CharField(max_length=64, unique=True, null=True, blank=True)  # Google identity, more stable than the email
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
@@ -64,14 +64,14 @@ class CollectionCard(models.Model):
     card_category = models.TextField(default="normal")  # normal | token | special
     condition = models.TextField(default="NM")
     language = models.TextField(default="de")
-    oracle_id = models.TextField(null=True, blank=True)  # nur MTG
-    set_code = models.TextField(null=True, blank=True)  # nur Yu-Gi-Oh!
+    oracle_id = models.TextField(null=True, blank=True)  # MTG only
+    set_code = models.TextField(null=True, blank=True)  # Yu-Gi-Oh! only
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         constraints = [
             models.CheckConstraint(condition=Q(quantity__gt=0), name="collection_cards_quantity_gt0"),
-            # Coalesce: zwei Zeilen mit set_code=NULL gelten als Duplikat (Migration 042).
+            # Coalesce: two rows with set_code=NULL count as duplicates (migration 042).
             models.UniqueConstraint(
                 F("user"), F("game"), F("card_id"), F("foil"), F("finish"), F("language"),
                 Coalesce("set_code", Value("")),
@@ -90,7 +90,7 @@ class Deck(models.Model):
     release_date = models.DateField(null=True, blank=True)
     mtgjson_file_name = models.TextField(null=True, blank=True)
     all_cards_owned = models.BooleanField(default=False)
-    commander_card_id = models.TextField(null=True, blank=True)  # Text, kein FK (Kartendaten nie referenzierbar)
+    commander_card_id = models.TextField(null=True, blank=True)  # text, not an FK (card data is never referenceable)
     created_at = models.DateTimeField(default=timezone.now)
 
 
@@ -153,7 +153,7 @@ class InvitedUser(models.Model):
 
 
 class UserSecret(models.Model):
-    """Pendant zu Supabase Vault ("<name>:<user_id>"), Wert Fernet-verschlüsselt."""
+    """Counterpart to Supabase Vault ("<name>:<user_id>"), value Fernet-encrypted."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="secrets")
     name = models.CharField(max_length=64)
@@ -176,12 +176,12 @@ class Avatar(models.Model):
 
 @receiver(post_delete, sender=Avatar)
 def _delete_avatar_file(sender, instance, **kwargs):
-    """Konto-/Avatar-Löschung per Cascade entfernt sonst nur die Zeile, die Datei bliebe im Volume liegen."""
+    """Account/avatar deletion via cascade would otherwise only remove the row and leave the file in the volume."""
     if instance.image:
         instance.image.delete(save=False)
 
 
-# --- Karten-Mirrors (öffentliche Referenzdaten, 1:1 zu scryfall_cards / ygoprodeck_* in Supabase) ---
+# --- Card mirrors (public reference data, 1:1 to scryfall_cards / ygoprodeck_* in Supabase) ---
 class ScryfallCard(models.Model):
     id = models.UUIDField(primary_key=True)
     oracle_id = models.UUIDField(db_index=True)
@@ -251,7 +251,7 @@ class YgoPrintCode(models.Model):
 
 
 class RefreshToken(models.Model):
-    """Nur der SHA-256-Hash wird gespeichert; `family` verbindet die Rotationskette eines Logins."""
+    """Only the SHA-256 hash is stored; `family` links the rotation chain of one login."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="refresh_tokens")
     family = models.UUIDField(db_index=True)

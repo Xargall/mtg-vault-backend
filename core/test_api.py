@@ -40,7 +40,7 @@ def card(game, **kw):
 
 def test_games_are_public_reference_data():
     from rest_framework.test import APIClient
-    assert {g["slug"] for g in APIClient().get("/api/games/").json()} >= {"mtg", "yugioh"}  # ohne Login, wie in Supabase
+    assert {g["slug"] for g in APIClient().get("/api/games/").json()} >= {"mtg", "yugioh"}  # without login, as in Supabase
 
 
 def test_games_seeded_with_supabase_ids(api):
@@ -85,7 +85,7 @@ def test_bulk_upsert_idempotent_and_atomic(api, game, me):
     assert CollectionCard.objects.filter(user=me).count() == 2
     bad = [{"id": str(uuid.uuid4()), **card(game, card_id="new")}, {"id": str(uuid.uuid4()), **card(game, quantity=0)}]
     assert api.post("/api/collection-cards/bulk/", bad, format="json").status_code == 400
-    assert CollectionCard.objects.filter(user=me).count() == 2  # nichts davon übernommen
+    assert CollectionCard.objects.filter(user=me).count() == 2  # none of it was adopted
 
 
 def test_rows_match_postgrest_shape(api, game):
@@ -93,7 +93,7 @@ def test_rows_match_postgrest_shape(api, game):
     r = api.put(f"/api/collection-cards/{pk}/", card(game, quantity=2), format="json").json()
     assert set(r) == {"id", "user_id", "game_id", "card_id", "quantity", "foil", "finish", "card_category",
                       "condition", "language", "oracle_id", "set_code", "created_at"}
-    # eine Supabase-Zeile (inkl. user_id/created_at im PostgREST-Format) lässt sich unverändert zurückspielen
+    # a Supabase row (incl. user_id/created_at in PostgREST format) can be replayed unchanged
     row = {**r, "created_at": "2026-01-02T03:04:05.123456+00:00", "user_id": str(uuid.uuid4())}
     assert api.put(f"/api/collection-cards/{pk}/", row, format="json").status_code == 200
 
@@ -138,7 +138,7 @@ def test_patch_profile_sets_only_user_metadata(api, me):
     r = api.patch("/me/", {"user_metadata": meta, "is_staff": True, "email": "evil@example.com"}, format="json")
     me.refresh_from_db()
     assert r.status_code == 200 and me.user_metadata == meta
-    assert not me.is_staff and me.email == "me@example.com"  # sonst wird nichts übernommen
+    assert not me.is_staff and me.email == "me@example.com"  # otherwise nothing is adopted
     assert api.patch("/me/", {"user_metadata": "x"}, format="json").status_code == 400
     assert api.patch("/me/", {"user_metadata": {"k": "x" * 20000}}, format="json").status_code == 400
 
@@ -154,7 +154,7 @@ def test_avatar_upload_replaces_single_file_and_ignores_client_extension(api, me
     settings.MEDIA_ROOT = tmp_path
     r = api.put("/me/avatar/", {"file": img("x.JPG", JPEG)}, format="multipart").json()
     assert r == {"size": len(JPEG), "path": f"/avatars/{me.id}/"}
-    assert api.put("/me/avatar/", {"file": img("x.jpg", PNG)}, format="multipart").status_code == 200  # echter Typ zählt
+    assert api.put("/me/avatar/", {"file": img("x.jpg", PNG)}, format="multipart").status_code == 200  # the real type counts
     files = [p.name for p in tmp_path.rglob("*") if p.is_file()]
     assert files == ["avatar.png"] and Avatar.objects.get(user=me).image.read() == PNG
 
@@ -173,10 +173,10 @@ def test_avatar_is_served_publicly_with_safe_headers(api, me, settings, tmp_path
     from rest_framework.test import APIClient
     settings.MEDIA_ROOT = tmp_path
     api.put("/me/avatar/", {"file": img("x.jpg", JPEG)}, format="multipart")
-    r = APIClient().get(f"/avatars/{me.id}/")  # ohne Login, wie ein <img>
+    r = APIClient().get(f"/avatars/{me.id}/")  # without login, like an <img>
     assert r.status_code == 200 and b"".join(r.streaming_content) == JPEG and r["Content-Type"] == "image/jpeg"
     assert r["X-Content-Type-Options"] == "nosniff" and "sandbox" in r["Content-Security-Policy"] and "max-age" in r["Cache-Control"]
-    Avatar.objects.get(user=me).image.save(f"{me.id}/avatar.jpeg", SimpleUploadedFile("a", JPEG), save=True)  # Altbestand aus dem Spiegel
+    Avatar.objects.get(user=me).image.save(f"{me.id}/avatar.jpeg", SimpleUploadedFile("a", JPEG), save=True)  # legacy file from the mirror
     assert APIClient().get(f"/avatars/{me.id}/")["Content-Type"] == "image/jpeg"
     import uuid
     assert APIClient().get(f"/avatars/{uuid.uuid4()}/").status_code == 404
@@ -190,7 +190,7 @@ def test_avatar_delete_and_account_deletion_remove_the_file(api, me, settings, t
     assert api.delete("/me/avatar/").status_code == 204  # idempotent
     api.put("/me/avatar/", {"file": img("x.jpg", JPEG)}, format="multipart")
     assert api.delete("/me/").status_code == 204
-    assert not [p for p in tmp_path.rglob("*") if p.is_file()]  # keine verwaiste Datei nach Konto-Löschung
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]  # no orphaned file after account deletion
 
 
 def test_secret_is_encrypted_allowlisted_and_never_returned(api, me):
@@ -201,7 +201,7 @@ def test_secret_is_encrypted_allowlisted_and_never_returned(api, me):
     assert "AIza" not in s.encrypted_value and s.get_value() == "AIza-key"
     assert api.put("/me/secrets/gemini_api_key/", {"value": "rotated"}, format="json").status_code == 204
     assert UserSecret.objects.get(user=me).get_value() == "rotated" and UserSecret.objects.count() == 1
-    assert api.put("/me/secrets/other_name/", {"value": "x"}, format="json").status_code == 404  # nicht in der Allowlist
+    assert api.put("/me/secrets/other_name/", {"value": "x"}, format="json").status_code == 404  # not in the allowlist
     assert api.put("/me/secrets/gemini_api_key/", {"value": ""}, format="json").status_code == 400
 
 
@@ -222,7 +222,7 @@ def test_postgrest_style_filters_on_own_tables(api, game, me):
     assert api.get("/api/collection-cards/?quantity=abc").status_code == 400
 
 
-# ---------------------------------------------------------------- Phase 8: Schreib-Verträge (Angular -> Django)
+# ---------------------------------------------------------------- Phase 8: write contracts (Angular -> Django)
 def add(api, game, **kw):
     return api.post("/api/collection-cards/add/", {"game_id": str(game.id), "card_id": "abc", **kw}, format="json")
 
@@ -233,7 +233,7 @@ def test_add_creates_then_merges_same_stack(api, game):
     r = add(api, game, quantity=3, oracle_id="ora")
     body = r.json()
     assert r.status_code == 200 and body["merged"] and body["previous_quantity"] == 2
-    assert body["row"]["quantity"] == 5 and body["row"]["oracle_id"] == "ora"  # alte Zeile bekommt oracle_id nachgetragen
+    assert body["row"]["quantity"] == 5 and body["row"]["oracle_id"] == "ora"  # the old row gets oracle_id back-filled
     assert CollectionCard.objects.count() == 1
 
 
@@ -242,14 +242,14 @@ def test_add_keeps_variants_apart(api, game):
     for variant in ({"foil": True}, {"finish": "halo"}, {"language": "en"}, {"set_code": "LOB"}):
         assert add(api, game, **variant).status_code == 201
     assert CollectionCard.objects.count() == 5
-    assert add(api, game, set_code="LOB").json()["merged"]  # gleicher set_code -> Stapel
-    assert add(api, game, set_code="").json()["merged"]  # "" == NULL (Dedup mit Coalesce)
+    assert add(api, game, set_code="LOB").json()["merged"]  # same set_code -> same stack
+    assert add(api, game, set_code="").json()["merged"]  # "" == NULL (dedup with Coalesce)
 
 
 def test_add_is_per_user_and_validates(api, game, other):
     CollectionCard.objects.create(user=other, game=game, card_id="abc", quantity=9)
     r = add(api, game)
-    assert r.status_code == 201 and r.json()["row"]["quantity"] == 1  # fremder Stapel unberührt
+    assert r.status_code == 201 and r.json()["row"]["quantity"] == 1  # other user's stack untouched
     assert CollectionCard.objects.get(user=other).quantity == 9
     assert add(api, game, quantity=0).status_code == 400
     assert api.post("/api/collection-cards/add/", {"card_id": "x"}, format="json").status_code == 400
@@ -259,7 +259,7 @@ def test_wishlist_upsert_keeps_untouched_fields_and_adds_quantity(api, game):
     body = {"game_id": str(game.id), "card_id": "c"}
     up = lambda **kw: api.post("/api/wishlist/upsert/", {**body, **kw}, format="json")
     assert up(priority=3, notes="n").status_code == 201
-    r = up(priority=1)  # nur Priorität: Notiz und Menge bleiben
+    r = up(priority=1)  # priority only: note and quantity stay
     assert r.status_code == 200 and r.json()["priority"] == 1 and r.json()["notes"] == "n" and r.json()["quantity"] == 1
     assert up(add_quantity=2).json()["quantity"] == 3
     assert up(quantity=1).json()["quantity"] == 1
@@ -274,10 +274,10 @@ def test_delete_where_is_scoped_and_requires_a_filter(api, game, me, other):
     for c in "abc":
         DeckCard.objects.create(deck=deck, card_id=c)
     DeckCard.objects.create(deck=foreign, card_id="a")
-    assert api.delete("/api/deck-cards/where/").status_code == 400  # nie ohne Filter
+    assert api.delete("/api/deck-cards/where/").status_code == 400  # never without a filter
     r = api.delete(f"/api/deck-cards/where/?deck_id={deck.id}&card_id__in=a&card_id__in=b")
     assert r.json() == {"deleted": 2}
-    assert DeckCard.objects.filter(deck=deck).count() == 1 and DeckCard.objects.filter(deck=foreign).count() == 1  # fremde Zeile bleibt
+    assert DeckCard.objects.filter(deck=deck).count() == 1 and DeckCard.objects.filter(deck=foreign).count() == 1  # the other user's row stays
     assert api.delete(f"/api/deck-cards/where/?deck_id={foreign.id}").json() == {"deleted": 0}
     assert DeckCard.objects.filter(deck=foreign).count() == 1
 

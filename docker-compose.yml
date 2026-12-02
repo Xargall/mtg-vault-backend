@@ -1,4 +1,4 @@
-# Bewusst NAS-portabel: alles per .env, Daten nur in benannten Volumes.
+# Deliberately NAS-portable: everything via .env, data only in named volumes.
 services:
   db:
     image: postgres:16

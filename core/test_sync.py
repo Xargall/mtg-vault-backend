@@ -60,16 +60,16 @@ def test_import_mirrors_everything_and_is_idempotent():
     results = run(source(), apply=True)
     assert Deck.objects.count() == 1 and DeckCard.objects.count() == 1 and CollectionCard.objects.count() == 2
     assert User.objects.get(id=UID).provider == "google" and not User.objects.get(id=UID).has_usable_password()
-    assert all(r.clean for r in run(source())), "nach dem Import darf es keine Abweichung geben"
-    run(source(), apply=True)  # zweiter Lauf ändert nichts
+    assert all(r.clean for r in run(source())), "after the import there must be no difference"
+    run(source(), apply=True)  # a second run changes nothing
     assert CollectionCard.objects.count() == 2
     assert {r.name for r in results} >= {t.table for t in SPECS}
 
 
 def test_reconcile_detects_and_fixes_drift():
     run(source(), apply=True)
-    CollectionCard.objects.filter(card_id="c1").update(quantity=9)  # geändert
-    CollectionCard.objects.filter(card_id="c2").delete()  # fehlt
+    CollectionCard.objects.filter(card_id="c1").update(quantity=9)  # changed
+    CollectionCard.objects.filter(card_id="c2").delete()  # missing
     stray = CollectionCard.objects.create(user_id=UID, game_id=GAME, card_id="stray")  # extra
     res = {r.name: r for r in run(source())}["collection_cards"]
     assert len(res.changed) == 1 and len(res.missing) == 1 and res.extra == [stray.id]
@@ -87,14 +87,14 @@ def test_refuses_to_wipe_django_from_an_empty_source():
     run(source(), apply=True)
     with pytest.raises(SourceError):
         run(FakeSource(games=[]), apply=True)
-    assert CollectionCard.objects.count() == 2  # unverändert
+    assert CollectionCard.objects.count() == 2  # unchanged
     run(FakeSource(games=[]), apply=True, allow_empty=True)
     assert CollectionCard.objects.count() == 0
 
 
 def test_apply_is_atomic():
     bad = source()
-    bad.tables["collection_cards"][1]["quantity"] = 0  # verletzt Check-Constraint -> ganze Transaktion zurück
+    bad.tables["collection_cards"][1]["quantity"] = 0  # violates the check constraint -> whole transaction rolled back
     with pytest.raises(Exception):
         run(bad, apply=True)
     assert not Deck.objects.exists() and not User.objects.exists()
@@ -117,7 +117,7 @@ def test_only_user_secrets_imported_never_infra_ones():
     assert stale.clean
     src.tables["secrets"][0]["value"] = "rotated"
     changed = {r.name: r for r in run(src)}["user_secrets"]
-    assert list(changed.changed.values()) == [{"value": ("(geheim)", "(anders)")}]  # Wert taucht im Report nicht auf
+    assert list(changed.changed.values()) == [{"value": ("(secret)", "(different)")}]  # the value does not show up in the report
 
 
 def test_avatar_download(settings, tmp_path):
@@ -134,7 +134,7 @@ def test_command_exit_code(monkeypatch):
 
     monkeypatch.setattr("core.management.commands.reconcile.SupabaseSource", lambda *a: source())
     call_command("reconcile", fix=True)
-    call_command("reconcile")  # sauber -> kein Fehler
+    call_command("reconcile")  # clean -> no error
     CollectionCard.objects.all().delete()
     with pytest.raises(CommandError):
         call_command("reconcile")
@@ -151,7 +151,7 @@ def test_unreadable_vault_skips_secrets_without_touching_existing_ones():
     src.fetch_secrets = denied
     res = {r.name: r for r in run(src, apply=True)}["user_secrets"]
     assert res.skipped and res.clean
-    assert UserSecret.objects.get().get_value() == "AIza-secret"  # nicht gelöscht
+    assert UserSecret.objects.get().get_value() == "AIza-secret"  # not deleted
 
 
 # ---- Phase 14d: Django -> Supabase
@@ -170,14 +170,14 @@ def test_push_plans_without_writing_and_apply_upserts_then_delete_only_on_reques
     u = User.objects.create(id=UID, email="a@example.com")
     D = lambda n: deck(f"d{n}")["id"]
     Deck.objects.create(id=D(1), user=u, game_id=GAME, name="Neu")
-    Deck.objects.create(id=D(2), user=u, game_id=GAME, name="Geändert")
-    src = RecordingSource(decks=[deck("d2", name="Alt"), deck("d9", name="Nur in Supabase")])
+    Deck.objects.create(id=D(2), user=u, game_id=GAME, name="Changed")
+    src = RecordingSource(decks=[deck("d2", name="Old"), deck("d9", name="Only in Supabase")])
     plan = {r.name: r for r in push(src)}["decks"]
     assert ([str(k) for k in plan.missing], [str(k) for k in plan.changed], [str(k) for k in plan.extra]) == ([D(1)], [D(2)], [D(9)]) and src.sql == []
 
     push(src, apply=True)
     assert [w for w, _ in src.sql] == [True] and "on conflict" in src.sql[0][1] and "Neu" in src.sql[0][1]
-    assert not any(q.startswith("delete") for _, q in src.sql)  # ohne delete=True nie
+    assert not any(q.startswith("delete") for _, q in src.sql)  # never without delete=True
 
     src.sql.clear()
     push(src, apply=True, delete=True)
@@ -188,7 +188,7 @@ def test_push_ignores_other_users_and_refuses_empty_django_side():
     from core.supabase_push import push
     User.objects.create(id=UID, email="a@example.com")
     src = RecordingSource(decks=[deck("d9")])
-    push(src, apply=True)  # ohne delete: kein Fehler, nichts gelöscht
+    push(src, apply=True)  # without delete: no error, nothing deleted
     assert not any(q.startswith("delete") for _, q in src.sql)
     with pytest.raises(SourceError):
         push(src, apply=True, delete=True)

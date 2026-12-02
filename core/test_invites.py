@@ -47,7 +47,7 @@ def test_redeem_marks_user_invited_exactly_once_and_respects_expiry():
 
     expired = InviteRedemption.objects.create(code_id="GOOD", expires_at=timezone.now() - timedelta(seconds=1))
     assert other.post("/api/invites/redeem/", {"token": str(expired.token)}, format="json").json() == {"redeemed": False}
-    assert other.post("/api/invites/redeem/", {"token": "kein-uuid"}, format="json").json() == {"redeemed": False}
+    assert other.post("/api/invites/redeem/", {"token": "not-a-uuid"}, format="json").json() == {"redeemed": False}
     assert not InvitedUser.objects.filter(user__email="b@example.com").exists()
 
 

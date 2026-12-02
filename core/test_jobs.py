@@ -46,11 +46,11 @@ def test_job_run_records_success_and_failure_and_never_raises():
 
 def test_due_logic_interval_and_failed_retry_after_one_hour():
     with patch.dict(jobs.JOBS, {"x": (24 * 3600, lambda: "")}, clear=True):
-        assert jobs.due("x")  # nie gelaufen
+        assert jobs.due("x")  # never ran
         JobRun.objects.create(name="x", last_finished=old(hours=2), ok=True)
         assert not jobs.due("x")
         JobRun.objects.filter(name="x").update(ok=False)
-        assert jobs.due("x")  # Fehlschlag: nach 1 h erneut
+        assert jobs.due("x")  # failure: again after 1 h
         JobRun.objects.filter(name="x").update(ok=True, last_finished=old(hours=25))
         assert jobs.due("x")
 
@@ -104,17 +104,17 @@ def test_scryfall_deletes_stale_rows_only_after_a_plausible_run():
         ScryfallCard.objects.create(id=f"00000000-0000-0000-0000-00000000000{i}", oracle_id="22222222-2222-2222-2222-222222222222",
                                     name="alt", set_code="x", set_name="x", collector_number=str(i), rarity="c", type_line="t",
                                     synced_at=old(days=2))
-    r = up.sync_scryfall(lines(card()))  # 1 neu vs. 10 alt: Quelle wirkt unvollständig
+    r = up.sync_scryfall(lines(card()))  # 1 new vs. 10 old: source looks incomplete
     assert r["deleted"] == 0 and r["delete_skipped"] == 10 and ScryfallCard.objects.count() == 11
     with pytest.raises(up.SyncError):
-        up.sync_scryfall([])  # leere Quelle: Fehler, nichts gelöscht
+        up.sync_scryfall([])  # empty source: error, nothing deleted
     assert ScryfallCard.objects.count() == 11
     ScryfallCard.objects.all().delete()
     many = [card(id=f"88888888-8888-8888-8888-88888888888{i}", collector_number=str(i)) for i in range(10)]
     up.sync_scryfall(lines(*many))
     ScryfallCard.objects.create(id="77777777-7777-7777-7777-777777777777", oracle_id="22222222-2222-2222-2222-222222222222",
                                 name="weg", set_code="x", set_name="x", collector_number="1", rarity="c", type_line="t", synced_at=old(days=2))
-    assert up.sync_scryfall(lines(*many))["deleted"] == 1  # 10 von 11 bestätigt (>= 90 %): plausibel
+    assert up.sync_scryfall(lines(*many))["deleted"] == 1  # 10 of 11 confirmed (>= 90 %): plausible
 
 
 # ---------------------------------------------------------------- YGOPRODeck
@@ -152,7 +152,7 @@ def test_ygo_sync_collects_full_print_codes_and_cards_missing_from_dump():
     assert r["cards"] == 2 and r["print_codes"] == 3 and r["sets_failed"] == 0
     assert YgoPrintCode.objects.get(set_code="DUDE-EN001").card_id == 46986421  # FK-sicher
     c = YgoCard.objects.get(pk=1)
-    assert c.defense == 2100 and c.price_eur is None and str(c.price_usd) == "1.2500"  # 0.00 zählt als kein Preis
+    assert c.defense == 2100 and c.price_eur is None and str(c.price_usd) == "1.2500"  # 0.00 counts as no price
 
 
 def test_ygo_failed_set_blocks_cleanup_but_keeps_upserts(monkeypatch):
@@ -170,7 +170,7 @@ def test_ygo_failed_set_blocks_cleanup_but_keeps_upserts(monkeypatch):
 def test_backup_db_refuses_non_postgres(settings):
     from django.db import connection
     if "postgresql" in connection.settings_dict["ENGINE"]:
-        pytest.skip("läuft hier gegen Postgres")
+        pytest.skip("runs against Postgres here")
     with pytest.raises(RuntimeError):
         jobs.backup_db()
 
@@ -190,4 +190,4 @@ def test_media_backup_archives_avatars_and_rotates(settings, tmp_path):
         import tarfile
         assert "media/avatars/a.jpg" in tarfile.open(out / names[0]).getnames()
         settings.MEDIA_ROOT = tmp_path / "leer"
-        assert jobs._backup_media(keep=1) == "keine Medien"
+        assert jobs._backup_media(keep=1) == "no media"

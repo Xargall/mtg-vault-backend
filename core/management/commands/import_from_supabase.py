@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Backfill: spiegelt Supabase exakt nach Django (idempotent, eine Transaktion). Entspricht `reconcile --fix`."
+    help = "Backfill: mirrors Supabase exactly to Django (idempotent, one transaction). Equivalent to `reconcile --fix`."
 
     def add_arguments(self, parser):
         parser.add_argument("--allow-empty", action="store_true")

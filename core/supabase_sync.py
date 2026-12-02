@@ -1,7 +1,7 @@
-"""Backfill + Reconcile: spiegelt Supabase (Source of Truth) exakt nach Django.
+"""Backfill + reconcile: mirrors Supabase (source of truth) exactly to Django.
 
-Gelesen wird ausschließlich per Supabase-Management-API (read_only=True) - es wird nie etwas in Supabase geschrieben.
-Eine Quelle ist austauschbar (`SupabaseSource` real, im Test ein Fake mit denselben Methoden)."""
+Reading happens exclusively via the Supabase management API (read_only=True) - nothing is ever written to Supabase here
+(writing is the job of supabase_push). The source is swappable (`SupabaseSource` for real, a fake with the same methods in tests)."""
 import json
 import urllib.error
 import urllib.request
@@ -16,15 +16,15 @@ from .models import (Avatar, CollectionCard, Deck, DeckCard, Game, InvitedUser, 
                      UserSecret, WishlistItem)
 
 PAGE = 1000
-NOT_ANON = "select id from auth.users where not is_anonymous"  # Gäste werden nicht gespiegelt (stündlich gelöscht)
-USER_SECRET_FILTER = "name like '%:%'"  # Vault-Name "<secret>:<user_id>"; Infra-Secrets (ohne ':') nie importieren
+NOT_ANON = "select id from auth.users where not is_anonymous"  # guests are not mirrored (deleted hourly)
+USER_SECRET_FILTER = "name like '%:%'"  # Vault name "<secret>:<user_id>"; never import infra secrets (without ':')
 
 
 @dataclass(frozen=True)
 class TableSpec:
     table: str
     model: type
-    source: str  # SQL-FROM-Quelle (Tabelle oder gefilterte Unterabfrage)
+    source: str  # SQL FROM source (table or filtered subquery)
     pk: str = "id"
 
 
@@ -32,7 +32,7 @@ def _owned(table):
     return f"(select * from public.{table} where user_id in ({NOT_ANON}))"
 
 
-# FK-sichere Reihenfolge; Löschen läuft rückwärts
+# FK-safe order; deletion runs backwards
 SPECS = [
     TableSpec("games", Game, "public.games"),
     TableSpec("invite_codes", InviteCode, "public.invite_codes", pk="code"),
@@ -52,7 +52,7 @@ class SourceError(Exception):
 class SupabaseSource:
     def __init__(self, url: str, pat: str):
         if not pat:
-            raise SourceError("SUPABASE_PAT fehlt (nur lesender Zugriff nötig).")
+            raise SourceError("SUPABASE_PAT is missing (read-only access is enough).")
         self.url = url.rstrip("/")
         self.ref = self.url.split("//")[1].split(".")[0]
         self._pat = pat
@@ -66,10 +66,10 @@ class SupabaseSource:
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 return json.load(r)
-        except urllib.error.HTTPError as e:  # Antwort-Text zeigen (enthält nie den Token), Request nie
-            raise SourceError(f"Supabase-Abfrage fehlgeschlagen: HTTP {e.code} {e.read()[:300].decode(errors='replace')}") from None
+        except urllib.error.HTTPError as e:  # show the response text (never contains the token), never the request
+            raise SourceError(f"Supabase query failed: HTTP {e.code} {e.read()[:300].decode(errors='replace')}") from None
         except Exception as e:
-            raise SourceError(f"Supabase-Abfrage fehlgeschlagen: {type(e).__name__}") from None
+            raise SourceError(f"Supabase query failed: {type(e).__name__}") from None
 
     def _paged(self, source: str, pk: str) -> list[dict]:
         rows, offset = [], 0
@@ -80,8 +80,8 @@ class SupabaseSource:
                 break
             offset += PAGE
         total = self.query(f"select count(*) as n from {source} t")[0]["n"]
-        if total != len(rows):  # Schreibzugriff mitten im Lesen -> lieber abbrechen als halb spiegeln
-            raise SourceError(f"{source}: {len(rows)} gelesen, aber {total} vorhanden - bitte erneut ausführen.")
+        if total != len(rows):  # a write in the middle of reading -> better to abort than to mirror half
+            raise SourceError(f"{source}: read {len(rows)} but {total} exist - please run again.")
         return rows
 
     def fetch(self, spec: TableSpec) -> list[dict]:
@@ -99,7 +99,7 @@ class SupabaseSource:
     def list_avatars(self) -> list[dict]:
         return self.query("select name, (metadata->>'size')::bigint as size from storage.objects where bucket_id = 'avatars'")
 
-    def download_avatar(self, name: str) -> bytes:  # Bucket ist öffentlich -> kein Key nötig
+    def download_avatar(self, name: str) -> bytes:  # bucket is public -> no key needed
         with urllib.request.urlopen(f"{self.url}/storage/v1/object/public/avatars/{name}", timeout=60) as r:
             return r.read()
 
@@ -109,11 +109,11 @@ class Result:
     name: str
     source: int = 0
     django: int = 0
-    missing: list = field(default_factory=list)  # in Supabase, fehlt in Django
+    missing: list = field(default_factory=list)  # in Supabase, missing in Django
     changed: dict = field(default_factory=dict)  # pk -> {feld: (supabase, django)}
-    extra: list = field(default_factory=list)  # in Django, nicht (mehr) in Supabase
-    unmapped: set = field(default_factory=set)  # Supabase-Spalten ohne Django-Feld (Schema-Drift!)
-    skipped: str = ""  # Grund, falls dieser Teil nicht abgeglichen werden konnte (zählt nicht als Abweichung)
+    extra: list = field(default_factory=list)  # in Django, not (or no longer) in Supabase
+    unmapped: set = field(default_factory=set)  # Supabase columns without a Django field (schema drift!)
+    skipped: str = ""  # reason if this part could not be compared (does not count as a difference)
 
     @property
     def clean(self):
@@ -121,7 +121,7 @@ class Result:
 
 
 def convert(model, row: dict) -> tuple[dict, set]:
-    """Supabase-Zeile -> {attname: python-Wert}; Spalte passt per Feldname, attname oder Spaltenname."""
+    """Supabase row -> {attname: python value}; a column matches by field name, attname or column name."""
     out, used = {}, set()
     for f in model._meta.concrete_fields:
         for key in (f.name, f.attname, f.column):
@@ -179,10 +179,10 @@ def _plan_users(rows):
             continue
         diff = {k: (v, getattr(obj, k)) for k, v in _user_fields(row).items() if getattr(obj, k) != v}
         if _bcrypt(row) and obj.password != _bcrypt(row):
-            diff["password"] = ("(hash)", "(anders)")  # Hash nie ausgeben
+            diff["password"] = ("(hash)", "(different)")  # never print the hash
         if diff:
             res.changed[pk] = diff
-    # lokale Admins (nur in Django angelegt) sind kein Drift
+    # local admins (created only in Django) are not drift
     res.extra = [k for k, u in existing.items() if k not in wanted and not (u.is_staff or u.is_superuser)]
     return res
 
@@ -195,9 +195,9 @@ def _apply_users(rows, extra):
         if _bcrypt(row):
             user.password = _bcrypt(row)
         elif not user.password:
-            user.set_unusable_password()  # Google-Accounts haben kein Passwort
+            user.set_unusable_password()  # Google accounts have no password
         user.save()
-    User.objects.filter(pk__in=extra).delete()  # Cascade räumt deren Daten
+    User.objects.filter(pk__in=extra).delete()  # cascade removes their data
 
 
 def _plan_secrets(source, user_ids):
@@ -208,8 +208,8 @@ def _plan_secrets(source, user_ids):
     except SourceError as e:
         if "42501" not in str(e):
             raise
-        # Ein rein lesender Token darf Vault nicht entschlüsseln - bewusst nicht umgehen; Django-Secrets bleiben unberührt.
-        res.skipped = "Vault nicht entschlüsselbar (Token ohne Rechte) - Secrets übersprungen"
+        # A read-only token may not decrypt Vault - deliberately not circumvented; Django secrets stay untouched.
+        res.skipped = "Vault not decryptable (token without rights) - secrets skipped"
         return res, None
     for s in fetched:
         name, _, uid = s["name"].rpartition(":")
@@ -226,7 +226,7 @@ def _plan_secrets(source, user_ids):
         if cur is None:
             res.missing.append(f"{key[1]}:{key[0]}")
         elif cur.get_value() != value:
-            res.changed[f"{key[1]}:{key[0]}"] = {"value": ("(geheim)", "(anders)")}  # Werte nie ausgeben
+            res.changed[f"{key[1]}:{key[0]}"] = {"value": ("(secret)", "(different)")}  # never print values
     res.extra = [f"{k[1]}:{k[0]}" for k in existing if k not in wanted]
     return res, wanted
 
@@ -259,8 +259,8 @@ def _plan_avatars(source, user_ids):
 
 
 def run(source, *, apply: bool = False, allow_empty: bool = False) -> list[Result]:
-    """Plant den Abgleich (nur lesen). Mit apply=True wird Django in EINER Transaktion exakt auf Supabase-Stand gebracht
-    (upsert + Extras löschen); schlägt irgendetwas fehl, bleibt Django unverändert."""
+    """Plans the comparison (read-only). With apply=True Django is brought to the exact Supabase state in ONE transaction
+    (upsert + delete extras); if anything fails, Django stays unchanged."""
     user_rows = source.fetch_users()
     user_ids = {uuid.UUID(r["id"]) for r in user_rows}
     results = [_plan_users(user_rows)]
@@ -268,8 +268,8 @@ def run(source, *, apply: bool = False, allow_empty: bool = False) -> list[Resul
     for spec in SPECS:
         rows = source.fetch(spec)
         res, upserts = _plan_table(spec, rows)
-        if not rows and res.django and not allow_empty:  # Schutz vor leerer/fehlerhafter Quelle
-            raise SourceError(f"{spec.table}: Quelle liefert 0 Zeilen, Django hat {res.django} - abgebrochen (--allow-empty).")
+        if not rows and res.django and not allow_empty:  # guard against an empty/faulty source
+            raise SourceError(f"{spec.table}: source returned 0 rows, Django has {res.django} - aborted (--allow-empty).")
         results.append(res)
         plans.append((spec, res, upserts))
     secret_res, secrets = _plan_secrets(source, user_ids)

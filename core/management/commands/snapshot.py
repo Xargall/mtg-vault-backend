@@ -6,11 +6,11 @@ from core import snapshot
 
 
 class Command(BaseCommand):
-    help = "Gibt Prüfsummen aller Nutzerdaten + Avatare als JSON aus; mit --compare <datei> wird gegen einen früheren Stand verglichen (Exit 1 bei Abweichung)."
+    help = "Prints checksums of all user data + avatars as JSON; with --compare <file> it is compared against an earlier state (exit 1 on difference)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--compare", help="Pfad einer früher erzeugten Snapshot-Datei")
-        parser.add_argument("--output", help="JSON in diese Datei schreiben statt auf die Konsole (plattformunabhängig, z. B. /backups/snapshot.json)")
+        parser.add_argument("--compare", help="path of a previously created snapshot file")
+        parser.add_argument("--output", help="write JSON to this file instead of the console (platform-independent, e.g. /backups/snapshot.json)")
 
     def handle(self, *args, compare=None, output=None, **opts):
         now = snapshot.take()
@@ -19,13 +19,13 @@ class Command(BaseCommand):
             if output:
                 with open(output, "w", encoding="utf-8") as fh:
                     fh.write(text)
-                self.stdout.write(f"Snapshot nach {output} geschrieben.")
+                self.stdout.write(f"Snapshot written to {output}.")
             else:
                 self.stdout.write(text)
             return
         with open(compare, encoding="utf-8") as fh:
             problems = snapshot.diff(json.load(fh), now)
         if problems:
-            raise CommandError("Abweichungen:\n  " + "\n  ".join(problems))
+            raise CommandError("Differences:\n  " + "\n  ".join(problems))
         self.stdout.write(self.style.SUCCESS(
-            f"Identisch: {sum(t['count'] for t in now['tables'].values())} Datensätze in {len(now['tables'])} Tabellen, {len(now['media'])} Mediendateien."))
+            f"Identical: {sum(t['count'] for t in now['tables'].values())} records in {len(now['tables'])} tables, {len(now['media'])} media files."))

@@ -1,12 +1,12 @@
-"""Feldnamen und -formen entsprechen exakt den PostgREST-Zeilen von Supabase (user_id, game_id, deck_id, ...),
-damit der Sync Zeilen unverändert durchreichen kann und ein späterer Read-Failover keine Umbenennung braucht."""
+"""Field names and shapes match the PostgREST rows of Supabase exactly (user_id, game_id, deck_id, ...),
+so the sync can pass rows through unchanged and a later read failover needs no renaming."""
 from rest_framework import serializers
 
 from .models import CollectionCard, Deck, DeckCard, Game, WishlistItem
 
 
 class IdSerializer(serializers.ModelSerializer):
-    """`id` ist schreibbar: der Sync übernimmt die Supabase-UUID. Bei Updates wird sie ignoriert."""
+    """`id` is writable: the sync adopts the Supabase UUID. It is ignored on updates."""
 
     id = serializers.UUIDField(required=False)
 
@@ -16,7 +16,7 @@ class IdSerializer(serializers.ModelSerializer):
 
 
 class OwnedRowSerializer(IdSerializer):
-    user_id = serializers.UUIDField(read_only=True)  # gesetzt wird immer der authentifizierte User
+    user_id = serializers.UUIDField(read_only=True)  # always set to the authenticated user
     game_id = serializers.PrimaryKeyRelatedField(source="game", queryset=Game.objects.all())
 
 
@@ -50,7 +50,7 @@ class DeckCardSerializer(IdSerializer):
     deck_id = serializers.PrimaryKeyRelatedField(source="deck", queryset=Deck.objects.all())
 
     def validate_deck_id(self, deck):
-        if str(deck.user_id) != str(self.context["request"].user.id):  # RLS-Ersatz: kein Anhängen an fremde Decks
+        if str(deck.user_id) != str(self.context["request"].user.id):  # RLS replacement: no attaching to other users' decks
             raise serializers.ValidationError("Unknown deck")
         return deck
 

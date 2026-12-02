@@ -1,8 +1,8 @@
-"""Lese-API der Karten-Mirrors (Gegenstück zu den PostgREST-Tabellen und RPCs in Supabase).
+"""Read API of the card mirrors (counterpart to the PostgREST tables and RPCs in Supabase).
 
-Spaltennamen und Antwortformen sind identisch zu PostgREST, damit ein späteres Read-Failover im Angular-Client
-dieselben Zeilen verarbeiten kann. Filter per Query-Parameter: `feld=x`, `feld__in=a&feld__in=b` (wiederholt, weil
-Kartennamen Kommas enthalten), `feld__istartswith`, `feld__icontains`, `feld__isnull=true|false`, `ordering=feld`."""
+Column names and response shapes are identical to PostgREST so a later read failover in the Angular client
+can process the same rows. Filters via query parameters: `field=x`, `field__in=a&field__in=b` (repeated because
+card names contain commas), `field__istartswith`, `field__icontains`, `field__isnull=true|false`, `ordering=field`."""
 from django.db import connection
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import api_view
@@ -33,11 +33,11 @@ YgoPrintCodeSerializer = _serializer(
 
 
 class CardViewSet(viewsets.ReadOnlyModelViewSet):
-    """Filter nur auf freigegebenen Feldern; unbekannte Parameter/Felder -> 400 statt stilles Ignorieren."""
+    """Filters on whitelisted fields only; unknown parameters/fields -> 400 instead of being silently ignored."""
 
     filter_fields: set = set()
     default_ordering: str = "pk"
-    alias = {"def": "defense"}  # "def" ist in Python ein Keyword
+    alias = {"def": "defense"}  # "def" is a keyword in Python
 
     def get_queryset(self):
         qs = apply_filters(self.queryset.all(), self.request.query_params, self.filter_fields, self.alias)
@@ -80,11 +80,11 @@ def _int(request, name, default):
 
 @api_view(["POST"])
 def scryfall_cards_by_name(request):
-    """RPC scryfall_cards_by_name: eine Zeile je Name (auch Vorderseiten-Name von DFC/Split/Adventure, aber nie
-    Art-Series-Treffer mit Vorder- = Rückseitenname)."""
+    """RPC scryfall_cards_by_name: one row per name (also the front-face name of DFC/split/adventure cards, but never
+    art-series hits whose front and back face names are equal)."""
     names = request.data.get("names")
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        raise ValidationError({"names": "Liste von Strings erwartet."})
+        raise ValidationError({"names": "Expected a list of strings."})
     rows = _rows(
         """select distinct on (name) * from core_scryfallcard
            where name = any(%s) or (split_part(name, ' // ', 1) = any(%s)
@@ -97,14 +97,14 @@ def scryfall_cards_by_name(request):
 
 @api_view(["POST"])
 def scryfall_cards_localized(request):
-    """RPC scryfall_cards_localized: nur exakte (oracle_id, set_code, collector_number)-Treffer in der Zielsprache."""
+    """RPC scryfall_cards_localized: only exact (oracle_id, set_code, collector_number) hits in the target language."""
     d = request.data
     try:
         oracle_ids, sets, numbers, lang = d["oracle_ids"], d["set_codes"], d["collector_numbers"], d["target_lang"]
     except KeyError as e:
         raise ValidationError({e.args[0]: "Pflichtfeld."})
     if not (len(oracle_ids) == len(sets) == len(numbers)) or not isinstance(lang, str):
-        raise ValidationError("oracle_ids, set_codes und collector_numbers müssen gleich lang sein.")
+        raise ValidationError("oracle_ids, set_codes and collector_numbers must have the same length.")
     return Response(_rows(
         """select req.oracle_id, req.set_code, req.collector_number, m.name, m.printed_name, m.image_url, m.image_url_small
            from unnest(%s::uuid[], %s::text[], %s::text[]) as req(oracle_id, set_code, collector_number)

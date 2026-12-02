@@ -1,13 +1,13 @@
-"""Gemeinsame Query-Parameter-Filter für die Lese-API (PostgREST-ähnlich, damit der Angular-Client im Failover
-seine Supabase-Abfragen 1:1 übersetzen kann).
+"""Shared query-parameter filters for the read API (PostgREST-like, so the Angular client can translate
+its Supabase queries 1:1 on failover).
 
-`feld=x`, `feld__in=a&feld__in=b` (wiederholt, Werte können Kommas enthalten), `feld__istartswith`, `feld__icontains`,
+`field=x`, `field__in=a&field__in=b` (repeated, values may contain commas), `field__istartswith`, `field__icontains`,
 `feld__iexact`, `feld__isnull=true|false`, `feld__iregex` (PostgREST imatch), `feld__not_istartswith`, `ordering=feld,-feld2`. Unbekannte Felder/Lookups -> 400."""
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework.exceptions import ValidationError
 
 LOOKUPS = {"in", "istartswith", "icontains", "iexact", "isnull", "iregex", "not_istartswith"}
-MAX_REGEX = 100  # iregex wird als Postgres-Regex ausgewertet: Länge begrenzen
+MAX_REGEX = 100  # iregex is evaluated as a Postgres regex: limit the length
 RESERVED = {"limit", "offset", "ordering", "format"}
 
 
@@ -25,16 +25,16 @@ def apply_filters(qs, params, allowed: set, alias: dict | None = None, skip: set
             value = params[key].lower() == "true"
         else:
             value = params[key]
-            if value.lower() in ("true", "false"):  # PostgREST-Schreibweise für Booleans
+            if value.lower() in ("true", "false"):  # PostgREST spelling for booleans
                 value = value.capitalize()
         if lookup == "iregex" and len(value) > MAX_REGEX:
-            raise ValidationError({key: "Muster zu lang."})
+            raise ValidationError({key: "Pattern too long."})
         negate = lookup == "not_istartswith"
         orm = alias.get(field, field) + (f"__{'istartswith' if negate else lookup}" if lookup else "")
         try:
             qs = qs.exclude(**{orm: value}) if negate else qs.filter(**{orm: value})
         except (ValueError, TypeError, DjangoValidationError):
-            raise ValidationError({key: "Ungültiger Wert."})
+            raise ValidationError({key: "Invalid value."})
     return qs
 
 

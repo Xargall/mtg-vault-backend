@@ -1,6 +1,6 @@
-"""Eigene Anmeldung (Pendant zu Supabase Auth): Passwort, Google-ID-Token, Gast, Refresh, Logout, Passwort ändern.
-Neue Konten brauchen einen gültigen Invite-Token (serverseitig erzwungen, wie der Trigger enforce_invite_on_signup);
-bestehende, schon eingeladene Konten melden sich ohne an."""
+"""Own sign-in (counterpart to Supabase Auth): password, Google ID token, guest, refresh, logout, change password.
+New accounts need a valid invite token (enforced server-side, like the enforce_invite_on_signup trigger);
+existing, already invited accounts sign in without one."""
 import uuid
 
 from django.conf import settings
@@ -30,7 +30,7 @@ class GuestThrottle(AnonRateThrottle):
 
 
 class NoAuth(BaseAuthentication):
-    """Authentifiziert nie, liefert aber den WWW-Authenticate-Header, damit Fehler 401 statt 403 werden."""
+    """Never authenticates, but supplies the WWW-Authenticate header so errors become 401 instead of 403."""
 
     def authenticate(self, request):
         return None
@@ -56,7 +56,7 @@ def _str(data, name, max_len=256):
 
 
 def _consume_invite(user: User, token) -> None:
-    """Löst einen Invite-Token für `user` ein oder bricht ab (Aufrufer rollt die Transaktion zurück)."""
+    """Redeems an invite token for `user` or aborts (the caller rolls the transaction back)."""
     try:
         token = uuid.UUID(str(token))
     except ValueError:
@@ -93,7 +93,7 @@ def password_login(request):
     password = _str(request.data, "password", 128)
     user = User.objects.filter(email__iexact=email).first()
     if user is None:
-        make_password(password)  # gleiche Rechenzeit, damit Kontenexistenz nicht messbar ist
+        make_password(password)  # same compute time so that account existence cannot be measured
     if user is None or not user.is_active or not user.check_password(password):
         raise AuthenticationFailed("invalid_credentials")
     return Response(tokens.session_for(user))
@@ -115,7 +115,7 @@ def google_login(request):
     email = info["email"].lower()
     with transaction.atomic():
         user = (User.objects.select_for_update().filter(google_sub=info["sub"]).first()
-                or User.objects.select_for_update().filter(email__iexact=email).first())  # verifizierte E-Mail verknüpft
+                or User.objects.select_for_update().filter(email__iexact=email).first())  # verified email gets linked
         if user is None:
             meta = {k: info[k] for k in ("name", "picture") if info.get(k)}
             user = User.objects.create(email=email, provider="google", google_sub=info["sub"], user_metadata=meta,
@@ -126,7 +126,7 @@ def google_login(request):
             user.google_sub = info["sub"]
             user.save(update_fields=["google_sub"])
         if not InvitedUser.objects.filter(user=user).exists():
-            _consume_invite(user, request.data.get("invite_token"))  # Fehler -> Transaktion (auch Konto-Neuanlage) zurück
+            _consume_invite(user, request.data.get("invite_token"))  # error -> transaction (including the new account) is rolled back
     return Response(tokens.session_for(user))
 
 
@@ -145,7 +145,7 @@ def refresh(request):
 
 @api_view(["POST"])
 @public()
-def logout(request):  # idempotent und ohne Login: wer das Token hat, darf die Kette beenden
+def logout(request):  # idempotent and without login: whoever has the token may end the chain
     tokens.revoke(_str(request.data, "refresh_token"))
     return Response(status=204)
 
@@ -162,7 +162,7 @@ def password_change(request):
         raise ValidationError({"detail": list(e.messages)})
     user.set_password(new)
     user.save(update_fields=["password"])
-    tokens.revoke_all(user)  # alle anderen Sitzungen ungültig
+    tokens.revoke_all(user)  # all other sessions invalid
     return Response(tokens.session_for(user))
 
 

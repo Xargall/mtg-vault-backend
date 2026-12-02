@@ -4,7 +4,7 @@ from core import jobs
 
 
 class Command(BaseCommand):
-    help = "Führt einen Scheduler-Job sofort aus: " + ", ".join(jobs.JOBS)
+    help = "Runs a scheduler job immediately: " + ", ".join(jobs.JOBS)
 
     def add_arguments(self, parser):
         parser.add_argument("name", choices=list(jobs.JOBS))

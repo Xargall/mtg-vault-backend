@@ -6,7 +6,7 @@ from core.supabase_sync import SourceError, SupabaseSource
 
 
 class Command(BaseCommand):
-    help = "Spiegelt scryfall_cards / ygoprodeck_* aus Supabase (nur lesen) nach Django; idempotent, kann wiederholt laufen."
+    help = "Mirrors scryfall_cards / ygoprodeck_* from Supabase (read-only) to Django; idempotent, can be re-run."
 
     def add_arguments(self, parser):
         parser.add_argument("--allow-empty", action="store_true")
@@ -25,4 +25,4 @@ class Command(BaseCommand):
             raise CommandError(str(e))
         for table, (n, deleted) in stats.items():
             self.stdout.write(f"{table:24}{n:>8} gespiegelt, {deleted} entfernt")
-        self.stdout.write(self.style.SUCCESS("Karten-Mirror auf Supabase-Stand."))
+        self.stdout.write(self.style.SUCCESS("Card mirror is at the Supabase state."))

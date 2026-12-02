@@ -7,13 +7,13 @@ from core.supabase_sync import SourceError, SupabaseSource
 
 
 class Command(BaseCommand):
-    help = "Django -> Supabase (Nutzerdaten). Ohne --apply nur Plan (fehlt/anders/extra bezogen auf Supabase)."
+    help = "Django -> Supabase (user data). Without --apply only a plan (missing/different/extra relative to Supabase)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--apply", action="store_true", help="wirklich nach Supabase schreiben")
-        parser.add_argument("--delete", action="store_true", help="Zeilen löschen, die nur in Supabase existieren")
+        parser.add_argument("--apply", action="store_true", help="actually write to Supabase")
+        parser.add_argument("--delete", action="store_true", help="delete rows that exist only in Supabase")
 
-        parser.add_argument("--allow-empty", action="store_true", help="Löschen auch dann, wenn Django für eine Tabelle 0 Zeilen hat")
+        parser.add_argument("--allow-empty", action="store_true", help="delete even if Django has 0 rows for a table")
 
     def handle(self, *args, apply=False, delete=False, allow_empty=False, **opts):
         try:
@@ -21,4 +21,4 @@ class Command(BaseCommand):
         except SourceError as e:
             raise CommandError(str(e))
         report(self.stdout, results)
-        self.stdout.write(self.style.SUCCESS("Geschrieben." if apply else "Nur Plan - nichts geschrieben (--apply)."))
+        self.stdout.write(self.style.SUCCESS("Written." if apply else "Plan only - nothing written (--apply)."))

@@ -1,6 +1,6 @@
-"""Eigener Token-Aussteller (ES256). Access-Tokens sind kurzlebige JWTs mit denselben Claims wie Supabase
-(sub, email, aud=authenticated, is_anonymous, app_metadata.provider), Refresh-Tokens sind zufällig, werden nur als
-SHA-256-Hash gespeichert und bei jeder Nutzung rotiert (Wiederverwendung eines alten Tokens widerruft die ganze Kette)."""
+"""Own token issuer (ES256). Access tokens are short-lived JWTs with the same claims as Supabase
+(sub, email, aud=authenticated, is_anonymous, app_metadata.provider); refresh tokens are random, stored only as a
+SHA-256 hash and rotated on every use (reusing an old token revokes the whole chain)."""
 import base64
 import hashlib
 import secrets
@@ -82,15 +82,15 @@ def session_for(user: User, family: uuid.UUID | None = None) -> dict:
 
 
 def public_user(user: User) -> dict:
-    """Nutzerform wie supabase-js (`user.app_metadata.provider`, `created_at` für den Gast-Ablauf)."""
+    """User shape like supabase-js (`user.app_metadata.provider`, `created_at` for the guest expiry)."""
     return {"id": str(user.id), "email": user.email, "is_anonymous": user.is_guest, "provider": user.provider,
             "created_at": user.created_at.isoformat(), "app_metadata": {"provider": user.provider},
             "user_metadata": user.user_metadata}
 
 
 def rotate(raw: str) -> dict:
-    """Tauscht ein Refresh-Token gegen ein neues Paar. Unbekannt/abgelaufen/widerrufen -> 401; ein bereits
-    benutztes Token deutet auf Diebstahl hin -> die gesamte Kette wird widerrufen."""
+    """Exchanges a refresh token for a new pair. Unknown/expired/revoked -> 401; an already
+    used token indicates theft -> the whole chain is revoked."""
     reused = False
     with transaction.atomic():
         token = RefreshToken.objects.select_for_update().select_related("user").filter(token_hash=_hash(str(raw))).first()
@@ -104,7 +104,7 @@ def rotate(raw: str) -> dict:
             return session_for(token.user, token.family)
         RefreshToken.objects.filter(family=token.family, revoked_at__isnull=True).update(revoked_at=timezone.now())
         reused = True
-    # Der Widerruf muss committen, bevor wir den Fehler werfen (sonst rollt atomic ihn zurück)
+    # The revocation must commit before we raise the error (otherwise atomic rolls it back)
     if reused:
         raise AuthenticationFailed("invalid_refresh_token")
 

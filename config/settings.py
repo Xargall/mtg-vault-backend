@@ -9,11 +9,11 @@ env = environ.Env(DJANGO_DEBUG=(bool, False))
 
 DEBUG = env("DJANGO_DEBUG")
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure" if DEBUG else "")
-# Im Betrieb nie mit Platzhalter/kurzem Schlüssel starten (er signiert Sessions und CSRF-Tokens).
+# Never start in production with a placeholder/short key (it signs sessions and CSRF tokens).
 if not DEBUG and (len(SECRET_KEY) < 32 or SECRET_KEY in ("change-me", "dev-insecure")):
-    raise ImproperlyConfigured("DJANGO_SECRET_KEY fehlt oder ist zu schwach (mind. 32 Zeichen) - siehe README, Abschnitt Schlüssel erzeugen")
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY is missing or too weak (at least 32 characters) - see the README section on generating keys")
 
-# Pflicht aus der Umgebung - kein Default im Repo.
+# Required from the environment - no default in the repo.
 FERNET_KEY = env("FERNET_KEY")
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
@@ -59,42 +59,42 @@ TEMPLATES = [
     }
 ]
 
-# sqlite-Fallback nur, damit pytest ohne Postgres läuft; Compose setzt DATABASE_URL.
+# sqlite fallback only so pytest runs without Postgres; Compose sets DATABASE_URL.
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
 
 SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.co
 
-# Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
+# Only for import_from_supabase/reconcile (read-only); never commit, pass via `-e SUPABASE_PAT=...`.
 SUPABASE_PAT = env("SUPABASE_PAT", default="")
-SUPABASE_PUSH = env.bool("SUPABASE_PUSH", default=False)  # Phase 14d: Django -> Supabase spiegeln (nur wenn Django führt)
-SUPABASE_PUSH_DELETE = env.bool("SUPABASE_PUSH_DELETE", default=False)  # auch in Django gelöschte Zeilen in Supabase löschen
+SUPABASE_PUSH = env.bool("SUPABASE_PUSH", default=False)  # Phase 14d: mirror Django -> Supabase (only when Django leads)
+SUPABASE_PUSH_DELETE = env.bool("SUPABASE_PUSH_DELETE", default=False)  # also delete rows in Supabase that were deleted in Django
 
 # --- Scheduler (Phase 11) ---
-SCHEDULER_JOBS = [j for j in env("SCHEDULER_JOBS", default="").split(",") if j]  # leer = alle
+SCHEDULER_JOBS = [j for j in env("SCHEDULER_JOBS", default="").split(",") if j]  # empty = all
 GUEST_MAX_AGE_HOURS = env.int("GUEST_MAX_AGE_HOURS", default=24)
 BACKUP_KEEP = env.int("BACKUP_KEEP", default=7)
 
 # --- Proxies (Phase 10) ---
-MOXFIELD_USER_AGENT = env("MOXFIELD_USER_AGENT", default="")  # von Moxfield gewährt, geheim halten (nur .env)
+MOXFIELD_USER_AGENT = env("MOXFIELD_USER_AGENT", default="")  # granted by Moxfield, keep secret (.env only)
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")  # optionaler geteilter Fallback-Key
 
-# --- Eigene Authentifizierung (Phase 9) ---
-AUTH_SIGNING_KEY = env("AUTH_SIGNING_KEY")  # base64(PEM) eines ES256-Schlüssels, erzeugen: manage.py generate_auth_key
+# --- Own authentication (phase 9) ---
+AUTH_SIGNING_KEY = env("AUTH_SIGNING_KEY")  # base64(PEM) of an ES256 key, generate with: manage.py generate_auth_key
 AUTH_ISSUER = env("AUTH_ISSUER", default="mtg-vault")
 ACCESS_TOKEN_TTL = env.int("ACCESS_TOKEN_TTL", default=3600)
 REFRESH_TOKEN_TTL = timedelta(days=env.int("REFRESH_TOKEN_DAYS", default=30))
-GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")  # OAuth-Client-ID (Web) für die Prüfung der Google-ID-Tokens
-ACCEPT_SUPABASE_TOKENS = env.bool("ACCEPT_SUPABASE_TOKENS", default=True)  # nach dem Cutover auf False
+GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")  # OAuth client ID (web) used to verify Google ID tokens
+ACCEPT_SUPABASE_TOKENS = env.bool("ACCEPT_SUPABASE_TOKENS", default=True)  # set to False after the cutover
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 # --- Betrieb hinter einem TLS-Proxy (Caddy, Cloudflare Tunnel, ...) ---
-NUM_PROXIES = env.int("NUM_PROXIES", default=0)  # 0 = nur die direkte Verbindung zählt (X-Forwarded-For wird ignoriert); hinter 1 Proxy: 1
-ENABLE_ADMIN = env.bool("ENABLE_ADMIN", default=DEBUG)  # Django-Admin ist im Betrieb aus, solange nicht ausdrücklich gewünscht
+NUM_PROXIES = env.int("NUM_PROXIES", default=0)  # 0 = only the direct connection counts (X-Forwarded-For is ignored); behind 1 proxy: 1
+ENABLE_ADMIN = env.bool("ENABLE_ADMIN", default=DEBUG)  # Django admin is off in production unless explicitly requested
 if env.bool("BEHIND_TLS_PROXY", default=False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = env.int("HSTS_SECONDS", default=3600)  # erst nach erfolgreichem Test hochsetzen (z. B. 31536000)
+    SECURE_HSTS_SECONDS = env.int("HSTS_SECONDS", default=3600)  # only raise after a successful test (e.g. 31536000)
     CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
 REST_FRAMEWORK = {
@@ -102,7 +102,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "core.pagination.DefaultPagination",
     "DEFAULT_AUTHENTICATION_CLASSES": ["core.authentication.SupabaseJWTAuthentication"],
     "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour", "gemini": "30/min"},
-    "COERCE_DECIMAL_TO_STRING": False,  # wie PostgREST: Zahlen als JSON-Zahlen
+    "COERCE_DECIMAL_TO_STRING": False,  # like PostgREST: numbers as JSON numbers
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
 

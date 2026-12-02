@@ -26,9 +26,9 @@ def test_snapshot_compare_command_exit_codes(tmp_path, capsys):
     f = tmp_path / "s.json"
     call_command("snapshot")
     f.write_text(capsys.readouterr().out)
-    call_command("snapshot", compare=str(f))  # identisch: kein Fehler
+    call_command("snapshot", compare=str(f))  # identical: no error
     User.objects.create_user("b@example.com")
-    with pytest.raises(CommandError, match="Abweichungen"):
+    with pytest.raises(CommandError, match="Differences"):
         call_command("snapshot", compare=str(f))
 
 
@@ -38,9 +38,9 @@ def test_restore_requires_explicit_confirmation_and_a_dump(tmp_path):
     dump.write_bytes(b"x")
     with patch("core.management.commands.restore_backup.BACKUP_DIR", tmp_path):
         with pytest.raises(CommandError, match="--yes"):
-            call_command("restore_backup")  # ohne Bestätigung nie überschreiben
-        with pytest.raises(CommandError, match="Kein Dump"):
-            call_command("restore_backup", file=str(tmp_path / "fehlt.dump"), yes=True)
+            call_command("restore_backup")  # never overwrite without confirmation
+        with pytest.raises(CommandError, match="No dump"):
+            call_command("restore_backup", file=str(tmp_path / "missing.dump"), yes=True)
 
 
 def test_weak_secret_key_is_refused_outside_debug():
@@ -67,5 +67,5 @@ def test_restore_tolerates_only_the_known_harmless_set_error(tmp_path):
             call_command("restore_backup", yes=True)
             assert migrate.called
         with patch("core.management.commands.restore_backup.subprocess.run", return_value=fake(real)):
-            with pytest.raises(CommandError, match="pg_restore fehlgeschlagen"):
+            with pytest.raises(CommandError, match="pg_restore failed"):
                 call_command("restore_backup", yes=True)

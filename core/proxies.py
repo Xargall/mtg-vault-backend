@@ -1,7 +1,7 @@
-"""Ports der Supabase Edge Functions (moxfield, edhrec, mtgo, scryfall, ygoprodeck-decks, commanderspellbook,
-gemini-ocr). Eingaben und Antwortformen sind identisch zu den Functions, damit der Client nur die URL wechselt.
-Alle Upstream-Hosts sind fest verdrahtet und jede Eingabe wird per Allowlist/Regex geprüft - nie ein offener Proxy.
-Fehler: {"error": "..."} mit dem Upstream-Status (Netzwerk/Timeout -> 504)."""
+"""Ports of the Supabase Edge Functions (moxfield, edhrec, mtgo, scryfall, ygoprodeck-decks, commanderspellbook,
+gemini-ocr). Inputs and response shapes are identical to the functions, so the client only has to switch the URL.
+All upstream hosts are hard-wired and every input is checked against an allowlist/regex - never an open proxy.
+Errors: {"error": "..."} with the upstream status (network/timeout -> 504)."""
 import json
 import re
 import threading
@@ -38,23 +38,23 @@ def fetch(method, url, *, label, headers=None, json_body=None, timeout=TIMEOUT, 
     try:
         return requests.request(method, url, headers=headers, json=json_body, timeout=timeout, stream=stream)
     except requests.Timeout:
-        raise Upstream(f"{label}-Anfrage hat zu lange gedauert", 504)
+        raise Upstream(f"{label} request timed out", 504)
     except requests.RequestException:
-        raise Upstream(f"Netzwerkfehler bei {label}-Anfrage", 504)
+        raise Upstream(f"Network error during {label} request", 504)
 
 
 def ok_json(res, label):
     if not res.ok:
-        raise Upstream(f"{label}-Anfrage fehlgeschlagen ({res.status_code})", res.status_code)
+        raise Upstream(f"{label} request failed ({res.status_code})", res.status_code)
     try:
         return res.json()
     except ValueError:
-        raise Upstream(f"{label}-Antwort ist kein gültiges JSON", 502)
+        raise Upstream(f"{label} response is not valid JSON", 502)
 
 
 def body_of(request) -> dict:
     if not isinstance(request.data, dict):
-        raise bad("Ungültige Anfrage")
+        raise bad("Invalid request")
     return request.data
 
 
@@ -66,10 +66,10 @@ EDHREC_PATH = re.compile(r"^pages/(average-decks|commanders)/[a-z0-9-]+\.json$|^
 def edhrec(request):
     path = body_of(request).get("path")
     if not isinstance(path, str) or not EDHREC_PATH.match(path):
-        raise bad("Ungültiger EDHREC-Pfad")
+        raise bad("Invalid EDHREC path")
     res = fetch("GET", f"https://json.edhrec.com/{path}", label="EDHREC", headers={
         "User-Agent": BROWSER_UA, "Accept": "application/json", "Referer": "https://edhrec.com/", "Origin": "https://edhrec.com"})
-    if res.status_code == 404:  # Karte/Commander ohne Seite: leere Liste statt Fehler (wie die Function)
+    if res.status_code == 404:  # card/commander without a page: empty list instead of an error (like the function)
         return Response({"container": {"json_dict": {"cardlists": []}}})
     return Response(ok_json(res, "EDHREC"))
 
@@ -88,9 +88,9 @@ def _card_list(value, limit):
 def commanderspellbook(request):
     body = body_of(request)
     if not _card_list(body.get("main"), MAX_MAIN):
-        raise bad("Ungültige Hauptdeck-Kartenliste")
+        raise bad("Invalid main deck card list")
     if not _card_list(body.get("commanders"), MAX_COMMANDERS):
-        raise bad("Ungültige Commander-Liste")
+        raise bad("Invalid commander list")
     res = fetch("POST", "https://backend.commanderspellbook.com/estimate-bracket", label="Commander-Spellbook",
                 json_body={"main": body["main"], "commanders": body["commanders"]})
     return Response(ok_json(res, "Commander-Spellbook"))
@@ -103,7 +103,7 @@ _moxfield_lock, _moxfield_last = threading.Lock(), [0.0]
 
 
 def _moxfield_pace():
-    # shortcut: Moxfield erlaubt <= 1 Anfrage/s; hier pro Prozess erzwungen (Gunicorn-Worker zählen einzeln), bei mehreren Nutzern auf geteilten Zähler umstellen
+    # shortcut: Moxfield allows <= 1 request/s; enforced per process here (gunicorn workers count separately), switch to a shared counter with multiple users
     with _moxfield_lock:
         wait = 1.0 - (time.monotonic() - _moxfield_last[0])
         if wait > 0:
@@ -118,19 +118,19 @@ def _int(value, default):
 @api_view(["POST"])
 def moxfield(request):
     if not settings.MOXFIELD_USER_AGENT:
-        raise Upstream("MOXFIELD_USER_AGENT ist nicht konfiguriert", 500)
+        raise Upstream("MOXFIELD_USER_AGENT is not configured", 500)
     body = body_of(request)
     if body.get("mode") == "deck":
         deck_id = body.get("deckId")
         if not isinstance(deck_id, str) or not DECK_ID_RE.match(deck_id):
-            raise bad("Ungültige Deck-ID")
+            raise bad("Invalid deck ID")
         url = f"https://api2.moxfield.com/v3/decks/all/{deck_id}"
     else:
         fmt, hub = body.get("fmt"), body.get("hubName")
         if not isinstance(fmt, str) or not FORMAT_RE.match(fmt):
-            raise bad("Ungültiges Format")
+            raise bad("Invalid format")
         if hub is not None and (not isinstance(hub, str) or not HUB_RE.match(hub)):
-            raise bad("Ungültiger Hub-Name")
+            raise bad("Invalid hub name")
         sort_type, direction = SORT_MAP.get(body.get("sort"), SORT_MAP["mostLiked"])
         params = {"fmt": fmt, "sortType": sort_type, "sortDirection": direction,
                   "pageSize": min(20, max(1, _int(body.get("pageSize"), 20))), "pageNumber": max(1, _int(body.get("pageNumber"), 1))}
@@ -155,7 +155,7 @@ YGO_SORTS = {"Deck Views", "Date", "Comments", "Updated"}
 
 
 def _quantities(raw):
-    """getDecks.php liefert Kartenlisten als JSON-STRING mit einer ID je Kopie -> [{cardId, quantity}]."""
+    """getDecks.php returns card lists as a JSON STRING with one ID per copy -> [{cardId, quantity}]."""
     try:
         ids = json.loads(raw) if raw else []
     except ValueError:
@@ -170,7 +170,7 @@ def _quantities(raw):
 def ygoprodeck_decks(request):
     body = body_of(request)
     if body.get("category") not in YGO_CATEGORIES:
-        raise bad("Ungültige Kategorie")
+        raise bad("Invalid category")
     sort = body.get("sort") if body.get("sort") in YGO_SORTS else "Deck Views"
     params = {"_sft_category": body["category"], "sort": sort, "limit": min(25, max(1, _int(body.get("limit"), 25))),
               "offset": max(0, _int(body.get("offset"), 0))}
@@ -178,7 +178,7 @@ def ygoprodeck_decks(request):
                 headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0 (compatible; TCGVaultBot/1.0; +https://ygoprodeck.com)"})
     raw = ok_json(res, "YGOPRODeck")
     if not isinstance(raw, list):
-        raise Upstream("YGOPRODeck-Antwort hat ein unerwartetes Format", 502)
+        raise Upstream("YGOPRODeck response has an unexpected format", 502)
     return Response([{
         "deckNum": d.get("deckNum"), "name": d.get("deck_name"), "format": d.get("format"), "views": d.get("deck_views"),
         "price": d.get("deck_price"), "prettyUrl": d.get("pretty_url"), "tournamentName": d.get("tournamentName"),
@@ -226,7 +226,7 @@ def parse_events(html: str, fmt: str):
 
 
 def extract_embedded(html: str):
-    """Die Eventseite liefert den Turnierstand als Inline-JSON (`window.MTGO.decklists.data = {...}`)."""
+    """The event page delivers the tournament standings as inline JSON (`window.MTGO.decklists.data = {...}`)."""
     marker = "window.MTGO.decklists.data = "
     start = html.find(marker)
     if start == -1:
@@ -270,7 +270,7 @@ def parse_event_decks(html: str):
 def _mtgo_html(url):
     res = fetch("GET", url, label="MTGO", headers={"User-Agent": BROWSER_UA, "Accept": "text/html"})
     if not res.ok:
-        raise Upstream(f"MTGO-Anfrage fehlgeschlagen ({res.status_code})", res.status_code)
+        raise Upstream(f"MTGO request failed ({res.status_code})", res.status_code)
     return res.text
 
 
@@ -280,24 +280,24 @@ def mtgo(request):
     if body.get("mode") == "event":
         slug = body.get("slug")
         if not isinstance(slug, str) or not MTGO_SLUG_RE.match(slug):
-            raise bad("Ungültiger Event-Slug")
+            raise bad("Invalid event slug")
         return Response(parse_event_decks(_mtgo_html(f"https://www.mtgo.com/decklist/{slug}")))
     fmt = body.get("format")
     if not isinstance(fmt, str) or not MTGO_FORMAT_RE.match(fmt):
-        raise bad("Ungültiges Format")
+        raise bad("Invalid format")
     return Response({"events": parse_events(_mtgo_html("https://www.mtgo.com/decklists"), fmt)})
 
 
 # ------------------------------------------------------------------ Scryfall
 SCRYFALL_UA = {"User-Agent": "TCGVault/1.0 (mathias-mayer.de)", "Accept": "application/json"}
-SCRYFALL_PATH = re.compile(r"^/[A-Za-z0-9/_.-]*$")  # nur harmlose Pfadzeichen (Scryfall-Pfade brauchen nicht mehr); ".." und "//" separat verworfen
+SCRYFALL_PATH = re.compile(r"^/[A-Za-z0-9/_.-]*$")  # harmless path characters only (Scryfall paths need nothing more); ".." and "//" are rejected separately
 
 
 @api_view(["GET"])
 def scryfall(request, path=""):
     full = "/" + path
     if not SCRYFALL_PATH.match(full) or ".." in full or "//" in full:
-        raise bad("Ungültiger Pfad")
+        raise bad("Invalid path")
     query = request.META.get("QUERY_STRING", "")
     res = fetch("GET", f"https://api.scryfall.com{full}" + (f"?{query}" if query else ""), label="Scryfall",
                 headers=SCRYFALL_UA, timeout=25)
@@ -306,28 +306,28 @@ def scryfall(request, path=""):
 
 @api_view(["GET"])
 def scryfall_bulk(request, path=""):
-    """Bulk-Dateien (data.scryfall.io) durchgereicht, ohne Content-Disposition (Safari-fetch-Problem), unveränderlich cachebar."""
+    """Bulk files (data.scryfall.io) passed through without Content-Disposition (Safari fetch problem), immutably cacheable."""
     full = "/" + path
     if not SCRYFALL_PATH.match(full) or ".." in full or "//" in full:
-        raise bad("Ungültiger Pfad")
+        raise bad("Invalid path")
     res = fetch("GET", f"https://data.scryfall.io{full}", label="Bulk-Data", headers=SCRYFALL_UA, timeout=60, stream=True)
     if not res.ok:
-        raise Upstream("Bulk-Data-Download fehlgeschlagen", res.status_code or 502)
+        raise Upstream("Bulk data download failed", res.status_code or 502)
     out = StreamingHttpResponse(res.iter_content(64 * 1024), status=res.status_code,
                                 content_type=res.headers.get("content-type", "application/gzip"))
     if res.headers.get("content-length"):
         out["Content-Length"] = res.headers["content-length"]
-    out["Cache-Control"] = "public, max-age=604800, immutable"  # die URL enthält einen Zeitstempel, die Bytes ändern sich nie
+    out["Cache-Control"] = "public, max-age=604800, immutable"  # the URL contains a timestamp, the bytes never change
     return out
 
 
 # ------------------------------------------------------------------ Gemini
 GEMINI = "https://generativelanguage.googleapis.com"
 GEMINI_MODEL = "gemini-3.1-flash-lite"
-MAX_IMAGE_B64 = 12 * 1024 * 1024  # ~9 MB Bild; größer ist kein Kamera-Ausschnitt mehr
+MAX_IMAGE_B64 = 12 * 1024 * 1024  # ~9 MB image; anything larger is not a camera crop anymore
 
 class GeminiThrottle(UserRateThrottle):
-    scope = "gemini"  # schützt den geteilten Fallback-Key vor Kostenexplosion
+    scope = "gemini"  # protects the shared fallback key from runaway costs
 
 
 def _user_gemini_key(user):
@@ -339,31 +339,31 @@ def _user_gemini_key(user):
 @throttle_classes([GeminiThrottle])
 def gemini(request):
     body = body_of(request)
-    if body.get("testApiKey"):  # "Key testen": Modellliste abfragen (billig, keine Bildkosten)
+    if body.get("testApiKey"):  # "test key": query the model list (cheap, no image costs)
         key = body["testApiKey"]
         if not isinstance(key, str) or len(key) > 512:
-            raise bad("Ungültiger Key")
+            raise bad("Invalid key")
         try:
             res = requests.get(f"{GEMINI}/v1beta/models", headers={"x-goog-api-key": key}, timeout=10)
         except requests.RequestException:
-            return Response({"valid": False, "error": "Gemini konnte nicht erreicht werden"})
-        return Response({"valid": True} if res.ok else {"valid": False, "error": "Ungültiger API Key"})
+            return Response({"valid": False, "error": "Gemini could not be reached"})
+        return Response({"valid": True} if res.ok else {"valid": False, "error": "Invalid API key"})
 
     image = body.get("imageBase64")
     if not isinstance(image, str) or not image:
-        raise bad("imageBase64 fehlt")
+        raise bad("imageBase64 is missing")
     if len(image) > MAX_IMAGE_B64:
-        raise bad("Bild zu groß")
+        raise bad("Image too large")
     prompt = {"yugioh": YUGIOH_PROMPT, "pokemon": POKEMON_PROMPT}.get(body.get("game"), MTG_PROMPT)
     key = _user_gemini_key(request.user) or settings.GEMINI_API_KEY
     if not key:
-        return Response({"error": "NO_API_KEY", "message": "Bitte hinterlege deinen Gemini API Key in den Einstellungen"}, status=403)
+        return Response({"error": "NO_API_KEY", "message": "Please store your Gemini API key in the settings"}, status=403)
     res = fetch("POST", f"{GEMINI}/v1beta/models/{GEMINI_MODEL}:generateContent", label="Gemini", timeout=25,
-                headers={"x-goog-api-key": key},  # Header statt ?key=, damit der Key in keinem URL-Log landet
+                headers={"x-goog-api-key": key},  # header instead of ?key= so the key never ends up in a URL log
                 json_body={"contents": [{"parts": [{"inline_data": {"mime_type": "image/jpeg", "data": image}}, {"text": prompt}]}],
-                           "generationConfig": {"temperature": 0}})  # exakte Textlesung, kein "kreatives" Raten
+                           "generationConfig": {"temperature": 0}})  # exact text reading, no "creative" guessing
     if not res.ok:
-        raise Upstream("Gemini-Anfrage fehlgeschlagen", res.status_code)
+        raise Upstream("Gemini request failed", res.status_code)
     try:
         text = res.json()["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError, TypeError, ValueError):

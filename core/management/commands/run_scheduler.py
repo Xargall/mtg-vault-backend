@@ -6,10 +6,10 @@ from core import jobs
 
 
 class Command(BaseCommand):
-    help = "Dauerprozess: führt fällige Jobs aus (Gast-/Token-Cleanup, DB-Backup, Karten-Sync, Reconcile-Bericht)."
+    help = "Long-running process: runs due jobs (guest/token cleanup, DB backup, card sync, reconcile report)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--once", action="store_true", help="nur einmal alle fälligen Jobs ausführen und beenden")
+        parser.add_argument("--once", action="store_true", help="run all due jobs once and exit")
 
     def handle(self, *args, once=False, **opts):
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
