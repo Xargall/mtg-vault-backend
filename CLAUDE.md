@@ -37,8 +37,8 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Ressourcen `collection-cards`, `decks`, `deck-cards`, `wishlist`: normales CRUD, nur eigene Zeilen, `user` nie im Payload.
 - **`PUT /api/<res>/<uuid>/`** = idempotenter Upsert (201 neu / 200 vorhanden); fremde UUID → 404; Dedup-Key-Konflikt anderer Zeile → 409; Validierungsfehler → 400.
 - **`POST /api/<res>/bulk/`** = Liste mit `id` je Eintrag, upsert in einer Transaktion (alles oder nichts).
-- `DELETE /api/collection-cards|wishlist/by-card/?game=<uuid>&card_id=…`
-- Listen verlangen `?game=<uuid>` (400 sonst); `deck-cards` filtert optional `?deck=<id>[,<id>…]` und `?game=`. Pagination `limit/offset` (Default 1000, max 5000).
+- `DELETE /api/collection-cards|wishlist/by-card/?game_id=<uuid>&card_id=…`
+- Felder/Filter heißen **wie in Supabase/PostgREST** (`user_id`, `game_id`, `deck_id`, `card_id`; `user_id` read-only). Listen verlangen `?game_id=<uuid>` (400 sonst), optional `?card_id=`; `deck-cards` filtert `?deck_id=<id>[,<id>…]` und `?game_id=`. Pagination `limit/offset` (Default 1000, max 5000).
 - `GET /me/`, `DELETE /me/` (löscht User samt Daten per Cascade). Gäste-Tokens → 401.
 
 ## Live-Befund Supabase (2026-12-02, read-only per Management-API geprüft)

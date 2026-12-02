@@ -23,11 +23,14 @@ class OwnedViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = self.queryset.filter(**{self.owner_path: self.request.user})
-        game = self.request.query_params.get("game")
+        params = self.request.query_params
+        game = params.get("game_id")
         if game:
             qs = qs.filter(**{self.game_path: game})
         elif self.game_required and self.action in ("list", "by_card"):
-            raise ValidationError({"game": "Required"})
+            raise ValidationError({"game_id": "Required"})
+        if params.get("card_id"):
+            qs = qs.filter(card_id=params["card_id"])
         return qs
 
     def owner_kwargs(self):
@@ -103,7 +106,7 @@ class DeckCardViewSet(OwnedViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        decks = self.request.query_params.get("deck")  # eine oder mehrere IDs, kommagetrennt (wie .in('deck_id', ids))
+        decks = self.request.query_params.get("deck_id")  # eine oder mehrere IDs, kommagetrennt (wie .in('deck_id', ids))
         return qs.filter(deck__in=decks.split(",")) if decks else qs
 
 
