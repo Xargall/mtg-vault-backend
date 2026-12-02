@@ -28,4 +28,5 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 ## Status
 - Phase 0 (Scaffold) ✓
 - Phase 1 (Modelle, Migration 0001, 5 Tests auf Postgres) ✓
-- Phasen 2–7 offen, Reihenfolge in `docs/PLAN.md`.
+- Phase 2 (JWT-Auth ES256 via JWKS, /me/) ✓
+- Phasen 3–7 offen, Reihenfolge in `docs/PLAN.md`.
