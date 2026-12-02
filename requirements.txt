@@ -6,3 +6,5 @@ django-cors-headers>=4.7
 gunicorn>=23
 pytest>=8
 pytest-django>=4.9
+cryptography>=44
+bcrypt>=4.2

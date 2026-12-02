@@ -7,6 +7,10 @@ env = environ.Env(DJANGO_DEBUG=(bool, False))
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure")
 DEBUG = env("DJANGO_DEBUG")
+
+# Dev-Fallback-Key ist öffentlich; in .env für alles außer Wegwerf-Tests überschreiben.
+FERNET_KEY = env("FERNET_KEY", default="MuP3yFlOcPDuY3UuEYbpfn2OtUj_Vh1Pzt2Zk4cFxRE=")
+
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 INSTALLED_APPS = [
@@ -56,6 +60,14 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
+
+AUTH_USER_MODEL = "core.User"
+
+# bcrypt vorn: importierte Supabase-Hashes ($2a$) sollen verifizierbar sein.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.BCryptPasswordHasher",
+]
 
 STATIC_URL = "static/"
 MEDIA_URL = "media/"

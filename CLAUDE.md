@@ -1,0 +1,31 @@
+# mtg-vault-backend — CLAUDE.md
+
+Django + DRF Backend für **MTG Vault / TCG Collector** (Angular-PWA im Schwesterprojekt `~/Dokumente/Projects/FrontEnd/MTG-Vault`).
+Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` (Phasen 0–7), Entscheidungen unten.
+
+## Ziel
+- **Jetzt:** paralleles **Backup** zu Supabase. Fällt Supabase aus, komme ich trotzdem an alle Karten (Sammlung, Decks, Wunschliste, Kartendaten). Supabase bleibt Source of Truth.
+- **Später:** Django wird **primäre DB auf der NAS** (Cutover nicht Teil des aktuellen Plans, aber vorbereitet).
+
+## Entscheidungen
+- Sync per **Dual-Write aus Angular** (Supabase zuerst, dann fire-and-forget + Retry-Queue an Django). Dazu Backfill-/Reconcile-Commands gegen Drift.
+- Umfang: User-Daten **inkl. Auth/Invites/Secrets/Avatare** + Karten-Mirrors (scryfall_cards, ygoprodeck_*).
+- **Gleiche UUIDs wie Supabase als PKs** (Sync idempotent, NAS-Umzug = Dump). Schreib-Endpoints = idempotenter PUT per Client-ID.
+- Auth vorerst nur **Verifikation von Supabase-JWTs**; eigener Login erst beim Cutover. Supabase-bcrypt-Hashes werden als `bcrypt$$2a$…` importiert.
+- Secrets (Gemini-Key) Fernet-verschlüsselt, Key aus Env. Anonyme Demo-Gäste werden nicht gespiegelt.
+- RLS (`auth.uid() = user_id`) wird per Queryset-Filter `user=request.user` nachgebaut; Queries immer mit `game` filtern.
+- Kartendaten gehören nicht in die User-Tabellen: dort nur `card_id` + `game` (Text-IDs, keine FKs auf Karten).
+
+## Quelle der Wahrheit fürs Schema
+`~/Dokumente/Projects/FrontEnd/MTG-Vault/supabase/schema.sql` (konsolidierter Stand). Bei Schema-Änderungen dort hier nachziehen.
+
+## Arbeiten
+- Alles läuft in Docker: `cp .env.example .env`, `docker compose up -d`, Health: `curl localhost:8000/health/`.
+- Tests (gegen Postgres): `docker compose run --rm web python -m pytest -q`
+- Migrationen: `docker compose run --rm --user $(id -u) -v $PWD:/app web python manage.py makemigrations`
+- Kein Secret/`.env` committen.
+
+## Status
+- Phase 0 (Scaffold) ✓
+- Phase 1 (Modelle, Migration 0001, 5 Tests auf Postgres) ✓
+- Phasen 2–7 offen, Reihenfolge in `docs/PLAN.md`.
