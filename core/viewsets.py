@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .filters import RESERVED, apply_filters, apply_ordering
@@ -172,6 +173,8 @@ class DeckCardViewSet(OwnedViewSet):
 
 
 class GameViewSet(viewsets.ReadOnlyModelViewSet):
+    authentication_classes = []  # öffentliche Referenzdaten wie in Supabase: GameService lädt sie schon vor der Anmeldung
+    permission_classes = [AllowAny]
     queryset = Game.objects.all().order_by("slug")
     serializer_class = GameSerializer
     pagination_class = None

@@ -38,6 +38,11 @@ def card(game, **kw):
     return {"game_id": str(game.id), "card_id": "abc", **kw}
 
 
+def test_games_are_public_reference_data():
+    from rest_framework.test import APIClient
+    assert {g["slug"] for g in APIClient().get("/api/games/").json()} >= {"mtg", "yugioh"}  # ohne Login, wie in Supabase
+
+
 def test_games_seeded_with_supabase_ids(api):
     ids = {g["slug"]: g["id"] for g in api.get("/api/games/").json()}
     assert ids["mtg"] == "71074770-8c43-4e23-926e-e6a97f53670d" and len(ids) == 3
