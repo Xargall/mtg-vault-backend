@@ -30,3 +30,10 @@ Dieses Repo ist eigenständig arbeitbar; der volle Plan steht in `docs/PLAN.md` 
 - Phase 1 (Modelle, Migration 0001, 5 Tests auf Postgres) ✓
 - Phase 2 (JWT-Auth ES256 via JWKS, /me/) ✓
 - Phasen 3–7 offen, Reihenfolge in `docs/PLAN.md`.
+
+## Live-Befund Supabase (2026-12-02, read-only per Management-API geprüft)
+- Tabellen/Spalten stimmen mit `core/models.py` überein. Datenmenge klein: 3.406 `collection_cards` (mtg 1.457 / yugioh 1.877 / pokemon 72), 24 Decks, 1.163 `deck_cards`, 0 Wunschlisten-Einträge.
+- **1 echter User, Google-Login, kein Passwort-Hash** → Hash-Import (Phase 5) vorerst nicht nötig; nur beim Cutover relevant, falls Passwort-Accounts dazukommen.
+- Vault: `gemini_api_key:<user_id>` (User-Secret, importieren) und `sync_scryfall_cards_bearer` (Infra für Sync-Job, **nicht** importieren). 1 Avatar (`<user_id>/avatar.jpeg`, ~0,5 MB).
+- Kartenspiegel: `scryfall_cards` 178k Zeilen / 361 MB, `ygoprodeck_cards` 15k, `ygoprodeck_print_codes` 39k → für Phase 6 nicht über die Management-API kopieren, sondern per pg_dump/COPY oder direkt aus den Sync-Scripts (Scryfall-Bulk) befüllen.
+- Tokens: Supabase signiert ES256, JWKS öffentlich (`/auth/v1/.well-known/jwks.json`).
