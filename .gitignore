@@ -1,5 +1,23 @@
+# Secrets - nie committen
 .env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+secrets/
+service_account*.json
+
+# Laufzeit/Daten
+media/
+*.sqlite3
+*.dump
+*.sql.gz
+backups/
+
+# Python/Tooling
 __pycache__/
 *.pyc
 .venv/
-media/
+.pytest_cache/

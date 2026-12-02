@@ -8,8 +8,8 @@ env = environ.Env(DJANGO_DEBUG=(bool, False))
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure")
 DEBUG = env("DJANGO_DEBUG")
 
-# Dev-Fallback-Key ist öffentlich; in .env für alles außer Wegwerf-Tests überschreiben.
-FERNET_KEY = env("FERNET_KEY", default="MuP3yFlOcPDuY3UuEYbpfn2OtUj_Vh1Pzt2Zk4cFxRE=")
+# Pflicht aus der Umgebung - kein Default im Repo.
+FERNET_KEY = env("FERNET_KEY")
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
