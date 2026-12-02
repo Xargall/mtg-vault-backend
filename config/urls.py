@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from core import viewsets
+from core import card_views, viewsets
 from core.views import health, me, me_avatar, me_secret
 
 router = DefaultRouter()
@@ -11,6 +11,9 @@ router.register("collection-cards", viewsets.CollectionCardViewSet)
 router.register("decks", viewsets.DeckViewSet)
 router.register("deck-cards", viewsets.DeckCardViewSet)
 router.register("wishlist", viewsets.WishlistItemViewSet)
+router.register("scryfall-cards", card_views.ScryfallCardViewSet)
+router.register("ygoprodeck-cards", card_views.YgoCardViewSet)
+router.register("ygoprodeck-print-codes", card_views.YgoPrintCodeViewSet)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -18,5 +21,10 @@ urlpatterns = [
     path("me/", me),
     path("me/avatar/", me_avatar),
     path("me/secrets/<str:name>/", me_secret),
+    path("api/rpc/scryfall-cards-by-name/", card_views.scryfall_cards_by_name),
+    path("api/rpc/scryfall-cards-localized/", card_views.scryfall_cards_localized),
+    path("api/rpc/match-yugioh-print-code/", card_views.match_yugioh_print_code),
+    path("api/rpc/match-yugioh-set-prefix/", card_views.match_yugioh_set_prefix),
+    path("api/rpc/match-yugioh-print-code-in-set/", card_views.match_yugioh_print_code_in_set),
     path("api/", include(router.urls)),
 ]

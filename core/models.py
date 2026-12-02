@@ -6,9 +6,11 @@ import uuid
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.contrib.postgres.fields import ArrayField
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
-from django.db.models import F, Q, Value
-from django.db.models.functions import Coalesce
+from django.db.models import F, Func, Q, Value
+from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 from .crypto import decrypt, encrypt
@@ -167,3 +169,72 @@ class UserSecret(models.Model):
 class Avatar(models.Model):
     user = models.OneToOneField(User, primary_key=True, on_delete=models.CASCADE)
     image = models.FileField(upload_to="avatars/")
+
+
+# --- Karten-Mirrors (öffentliche Referenzdaten, 1:1 zu scryfall_cards / ygoprodeck_* in Supabase) ---
+class ScryfallCard(models.Model):
+    id = models.UUIDField(primary_key=True)
+    oracle_id = models.UUIDField(db_index=True)
+    name = models.TextField()
+    printed_name = models.TextField(null=True, blank=True)
+    image_url = models.TextField(null=True, blank=True)
+    image_url_small = models.TextField(null=True, blank=True)
+    set_code = models.TextField()
+    set_name = models.TextField()
+    collector_number = models.TextField()
+    rarity = models.TextField()
+    released_at = models.DateField(null=True, blank=True)
+    color_identity = ArrayField(models.TextField(), default=list)
+    mana_cost = models.TextField(null=True, blank=True)
+    cmc = models.DecimalField(max_digits=12, decimal_places=4, default=0)
+    type_line = models.TextField()
+    price_eur = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    price_eur_foil = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    price_usd = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    price_usd_foil = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    cardmarket_url = models.TextField(null=True, blank=True)
+    lang = models.TextField(default="en")
+    keywords = ArrayField(models.TextField(), default=list)
+    legalities = models.JSONField(null=True, blank=True)
+    edhrec_rank = models.IntegerField(null=True, blank=True)
+    power = models.TextField(null=True, blank=True)
+    toughness = models.TextField(null=True, blank=True)
+    game_changer = models.BooleanField(default=False)
+    synced_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["set_code", "collector_number"], name="sc_set_number_idx"),
+            models.Index(fields=["name"], name="sc_name_exact_idx"),
+            models.Index(Lower("name"), name="sc_name_lower_idx"),
+            models.Index(fields=["oracle_id", "lang"], name="sc_oracle_lang_idx"),
+            models.Index(Func(F("name"), Value(" // "), Value(1), function="split_part"), name="sc_front_face_idx"),
+            GinIndex(fields=["name"], name="sc_name_trgm_en_idx", opclasses=["gin_trgm_ops"], condition=Q(lang="en")),
+        ]
+
+
+class YgoCard(models.Model):
+    id = models.IntegerField(primary_key=True)
+    name = models.TextField()
+    card_type = models.TextField()
+    attribute = models.TextField(null=True, blank=True)
+    atk = models.IntegerField(null=True, blank=True)
+    defense = models.IntegerField(null=True, blank=True, db_column="def")
+    image_url = models.TextField(null=True, blank=True)
+    image_url_small = models.TextField(null=True, blank=True)
+    price_eur = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    price_usd = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    set_name = models.TextField(null=True, blank=True)
+    rarity = models.TextField(null=True, blank=True)
+    banlist_status = models.TextField(null=True, blank=True)
+    synced_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [models.Index(Lower("name"), name="ygo_name_lower_idx")]
+
+
+class YgoPrintCode(models.Model):
+    set_code = models.TextField(primary_key=True)
+    card = models.ForeignKey(YgoCard, on_delete=models.CASCADE, related_name="print_codes")
+    set_name = models.TextField(null=True, blank=True)
+    set_rarity = models.TextField(null=True, blank=True)
