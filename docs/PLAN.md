@@ -44,3 +44,39 @@ Ist-Stand (erkundet): Angular spricht Supabase über `SupabaseService.client` (`
 - **Klartext-Secrets** (Gemini-Keys) gehen zusätzlich ans Django; nur mit Fernet-Key aus Env, nie im Repo. `*.env`-Dateien mit Service-Role/PAT liegen laut Notizen im Angular-Source-Tree – gehören nicht ins neue Repo.
 - Passwort-Hash-Export braucht DB-Zugriff mit `auth`-Schema-Rechten (Service-Role reicht nicht über PostgREST).
 - Edge-Function-Proxies (Moxfield, EDHREC, Gemini …) und Cron-Sync bleiben vorerst bei Supabase.
+
+
+---
+
+# Teil 2: Django wird Primärsystem (Supabase = warmes Backup)
+
+**Ziel (Entscheidung 2026-12-02):** Das Backend läuft eigenständig auf der NAS und übernimmt ALLE Aufgaben von Supabase; Supabase bleibt als Backup. Die Phasen 0–7 (Backup + Read-Failover) sind die Grundlage.
+**Entscheidungen:** Angular spricht Django über einen **eigenen Django-Client** (keine Supabase-kompatible Nachbildung). NAS-Erreichbarkeit (Cloudflare Tunnel / Portfreigabe / VPN) ist **offen** und muss vor Phase 13 entschieden werden. Es gibt nur 1 echten User → Datenmigration trivial, UUIDs bleiben identisch (kein Re-Mapping).
+
+## Was Supabase heute tut → was Django braucht
+| Supabase | Django |
+|---|---|
+| PostgREST Schreiben (insert/update/upsert/delete, Bulk, by-card) | vollständige Schreib-API (Teile aus Phase 3 vorhanden) |
+| Auth: Google, Passwort, Demo (anonym), Invites, JWT | eigener Token-Aussteller (ES256 + JWKS), Google-ID-Token-Login, Passwort, Gast, Refresh/Logout |
+| RPCs: `verify_invite_code`, `redeem_invite_for_current_user`, `delete_unprivileged_account`, `has_user_secret`, `set_user_secret` | Endpoints (delete/secrets teils vorhanden) |
+| 7 Edge Functions: moxfield, edhrec, mtgo, scryfall, ygoprodeck-decks, commanderspellbook, gemini-ocr | Proxy-Views (Allowlists, Caching, Gemini-Key aus `UserSecret`) |
+| Cron/GitHub-Actions: Scryfall-/YGOPRODeck-Sync, Gast-Cleanup | Scheduler-Container auf der NAS, Sync direkt von den Upstream-Quellen |
+| Storage `avatars` | Auslieferung aus dem Media-Volume |
+
+## Frontend-Architektur
+Services greifen heute direkt auf `supabase.client` zu (`from`, `rpc`, `functions.invoke`, `auth`, `storage`). Neu: ein **Backend-Port** pro Domäne (Collection, Decks, Wishlist, Kartenkatalog/RPCs, Auth, Profil, Secrets, Proxies) mit zwei Implementierungen (`SupabaseBackend` = bestehender Code verschoben, `DjangoBackend`). Umschalter `environment.primaryBackend` + Failover-Richtung. Umbau schrittweise (Strangler), je Domäne ein Commit, Tests laufen gegen beide Implementierungen (Vertragstests). Der bisherige `failoverFetch` entfällt, sobald Django der primäre Client ist.
+
+## Phasen
+- **8 Schreib-API + RPCs vollständig** (Invite-Endpoints, Account löschen, Secrets, Bulk, by-card); Vertragstests.
+- **9 Auth** (kritischer Pfad): eigener ES256-Schlüssel + JWKS, `/auth/login`, `/auth/google` (Google-ID-Token via Google Identity Services, serverseitig geprüft), `/auth/guest`, `/auth/refresh`, `/auth/logout` (Refresh-Tokens gehasht). **Übergangszeit: Django akzeptiert Supabase- UND eigene Tokens**, gleiche User-UUIDs → nahtloser Wechsel.
+- **10 Edge Functions → Django** (7 Proxies).
+- **11 Scheduler**: Karten-Sync direkt von Scryfall/YGOPRODeck (Logik aus `scripts/sync-*.mjs`), Gast-Cleanup, `reconcile`, DB-Backup.
+- **12 Avatare** aus dem Media-Volume.
+- **13 NAS-Betrieb**: Compose-Stack, HTTPS/Reverse-Proxy, Erreichbarkeit (offen), CORS, Postgres-Backups, Monitoring, Update-Prozess.
+- **14 Cutover + Umkehr**: Einfrieren, finaler `reconcile`, Flag umlegen; Django → Supabase als Spiegel (Outbox/periodischer Push mit schreibfähigem Supabase-Zugang), Failover dreht die Richtung (Supabase springt nur lesend ein).
+
+## Risiken / offene Punkte
+- Auth ist der Langläufer (Google-Flow, Token-Rotation, Gast-Login, Sicherheit). Nicht selbst Kryptografie erfinden: bewährte Bibliotheken (PyJWT, google-auth).
+- Cutover erst, wenn Django mit HTTPS erreichbar ist und Backups verifiziert wiederhergestellt wurden.
+- Für den Rückwärts-Spiegel nach Supabase braucht die NAS ein Schreib-Credential (Service-Role-Key) → Secret nur in der NAS-`.env`, nie im Repo.
+- Edge Functions mit externen Abhängigkeiten (Moxfield-Header, Gemini) brauchen jeweils Live-Verifikation.

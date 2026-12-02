@@ -68,3 +68,7 @@ docker compose run --rm -e SUPABASE_PAT=<sbp_…> web python manage.py reconcile
 - Vault: `gemini_api_key:<user_id>` (User-Secret, importieren) und `sync_scryfall_cards_bearer` (Infra für Sync-Job, **nicht** importieren). 1 Avatar (`<user_id>/avatar.jpeg`, ~0,5 MB).
 - Kartenspiegel: `scryfall_cards` 178k Zeilen / 361 MB, `ygoprodeck_cards` 15k, `ygoprodeck_print_codes` 39k → hat sich als über die Management-API machbar erwiesen (Keyset-Paging, ~3,5 min).
 - Tokens: Supabase signiert ES256, JWKS öffentlich (`/auth/v1/.well-known/jwks.json`).
+
+
+## Ziel Teil 2 (Entscheidung 2026-12-02): Django wird Primärsystem
+Das Backend soll auf der NAS eigenständig alle Supabase-Aufgaben übernehmen; Supabase wird warmes Backup. Angular bekommt einen eigenen Django-Client hinter Backend-Ports (kein Supabase-kompatibler Nachbau). NAS-Erreichbarkeit noch offen. Phasen 8–14 und Details: `docs/PLAN.md` ("Teil 2").
