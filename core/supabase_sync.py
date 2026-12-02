@@ -57,10 +57,10 @@ class SupabaseSource:
         self.ref = self.url.split("//")[1].split(".")[0]
         self._pat = pat
 
-    def query(self, sql: str) -> list[dict]:
+    def query(self, sql: str, write: bool = False) -> list[dict]:
         req = urllib.request.Request(
             f"https://api.supabase.com/v1/projects/{self.ref}/database/query",
-            data=json.dumps({"query": sql, "read_only": True}).encode(),
+            data=json.dumps({"query": sql, "read_only": not write}).encode(),
             headers={"Authorization": f"Bearer {self._pat}", "Content-Type": "application/json", "User-Agent": "mtg-vault-backend"},
         )
         try:

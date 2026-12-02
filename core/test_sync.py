@@ -152,3 +152,45 @@ def test_unreadable_vault_skips_secrets_without_touching_existing_ones():
     res = {r.name: r for r in run(src, apply=True)}["user_secrets"]
     assert res.skipped and res.clean
     assert UserSecret.objects.get().get_value() == "AIza-secret"  # nicht gelöscht
+
+
+# ---- Phase 14d: Django -> Supabase
+class RecordingSource(FakeSource):
+    def __init__(self, **tables):
+        super().__init__(**tables)
+        self.sql = []
+
+    def query(self, sql, write=False):
+        self.sql.append((write, sql))
+        return []
+
+
+def test_push_plans_without_writing_and_apply_upserts_then_delete_only_on_request():
+    from core.supabase_push import push
+    u = User.objects.create(id=UID, email="a@example.com")
+    D = lambda n: deck(f"d{n}")["id"]
+    Deck.objects.create(id=D(1), user=u, game_id=GAME, name="Neu")
+    Deck.objects.create(id=D(2), user=u, game_id=GAME, name="Geändert")
+    src = RecordingSource(decks=[deck("d2", name="Alt"), deck("d9", name="Nur in Supabase")])
+    plan = {r.name: r for r in push(src)}["decks"]
+    assert ([str(k) for k in plan.missing], [str(k) for k in plan.changed], [str(k) for k in plan.extra]) == ([D(1)], [D(2)], [D(9)]) and src.sql == []
+
+    push(src, apply=True)
+    assert [w for w, _ in src.sql] == [True] and "on conflict" in src.sql[0][1] and "Neu" in src.sql[0][1]
+    assert not any(q.startswith("delete") for _, q in src.sql)  # ohne delete=True nie
+
+    src.sql.clear()
+    push(src, apply=True, delete=True)
+    assert src.sql[-1][1].startswith('delete from public."decks"') and D(9) in src.sql[-1][1]
+
+
+def test_push_ignores_other_users_and_refuses_empty_django_side():
+    from core.supabase_push import push
+    User.objects.create(id=UID, email="a@example.com")
+    src = RecordingSource(decks=[deck("d9")])
+    push(src, apply=True)  # ohne delete: kein Fehler, nichts gelöscht
+    assert not any(q.startswith("delete") for _, q in src.sql)
+    with pytest.raises(SourceError):
+        push(src, apply=True, delete=True)
+    push(src, apply=True, delete=True, allow_empty=True)
+    assert src.sql[-1][1].startswith("delete")

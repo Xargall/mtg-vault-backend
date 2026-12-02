@@ -66,6 +66,8 @@ SUPABASE_URL = env("SUPABASE_URL").rstrip("/")  # z. B. https://<ref>.supabase.c
 
 # Nur für import_from_supabase/reconcile (lesend); nie committen, per `-e SUPABASE_PAT=...` übergeben.
 SUPABASE_PAT = env("SUPABASE_PAT", default="")
+SUPABASE_PUSH = env.bool("SUPABASE_PUSH", default=False)  # Phase 14d: Django -> Supabase spiegeln (nur wenn Django führt)
+SUPABASE_PUSH_DELETE = env.bool("SUPABASE_PUSH_DELETE", default=False)  # auch in Django gelöschte Zeilen in Supabase löschen
 
 # --- Scheduler (Phase 11) ---
 SCHEDULER_JOBS = [j for j in env("SCHEDULER_JOBS", default="").split(",") if j]  # leer = alle

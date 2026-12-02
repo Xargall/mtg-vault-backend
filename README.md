@@ -113,6 +113,7 @@ Aufruf immer als `docker compose run --rm web python manage.py <befehl>`:
 | --- | --- |
 | `import_from_supabase` | Nutzerdaten einmalig/idempotent aus Supabase übernehmen |
 | `reconcile` | Abgleich Supabase ↔ Django, meldet Abweichungen |
+| `push_to_supabase` | Umgekehrt: Django → Supabase (nur Nutzerdaten). Ohne `--apply` nur Plan; `--delete` löscht Zeilen, die nur in Supabase liegen (benötigt `-e SUPABASE_PAT=…` mit Schreibrechten) |
 | `sync_cards` | Kartendaten-Spiegel aktualisieren (benötigt `-e SUPABASE_PAT=…`, nie committen) |
 | `generate_auth_key` | Signierschlüssel erzeugen |
 | `snapshot [--output datei] [--compare datei]` | Prüfsummen aller Nutzerdaten und Avatare erzeugen bzw. gegen einen früheren Stand vergleichen |
@@ -133,6 +134,7 @@ Fehlgeschlagene Jobs werden nach spätestens 1 Stunde erneut versucht. Ein Job-F
 | `sync_mtg` | 24 h | Scryfall-Bulk (EN/DE) direkt von Scryfall übernehmen |
 | `sync_ygo` | 24 h | YGOPRODeck-Karten und Druck-Codes (ca. 10 Minuten wegen ~1000 Set-Abfragen) |
 | `reconcile` | 24 h | Nur Bericht gegen Supabase (nur mit `SUPABASE_PAT`, ändert nichts) |
+| `push_supabase` | 1 h | Spiegelt Django nach Supabase; aus, solange `SUPABASE_PUSH=false` (erst sinnvoll, wenn Django führt) |
 
 Status ansehen: `docker compose logs scheduler`. Einzelnen Job testen: `docker compose run --rm web python manage.py run_job backup_db`.
 

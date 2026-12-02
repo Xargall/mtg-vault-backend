@@ -93,6 +93,19 @@ def reconcile_report() -> str:
     return "keine Abweichungen"
 
 
+def push_supabase() -> str:
+    """Umgekehrte Spiegelung (Phase 14d): Django führt, Supabase bleibt als Backup aktuell. Aus, solange SUPABASE_PUSH=false."""
+    from .supabase_push import push
+    from .supabase_sync import SourceError, SupabaseSource
+    if not (settings.SUPABASE_PUSH and settings.SUPABASE_PAT):
+        return "übersprungen (SUPABASE_PUSH aus oder kein Zugang)"
+    try:
+        results = push(SupabaseSource(settings.SUPABASE_URL, settings.SUPABASE_PAT), apply=True, delete=settings.SUPABASE_PUSH_DELETE)
+    except SourceError as e:
+        raise RuntimeError(str(e))
+    return "; ".join(f"{r.name}: +{len(r.missing)} ~{len(r.changed)} -{len(r.extra)}" for r in results)
+
+
 H = 3600
 # name -> (Intervall s, Funktion); Karten-Syncs sind schwer und laufen daher nur täglich
 JOBS = {
@@ -102,6 +115,7 @@ JOBS = {
     "sync_mtg": (24 * H, sync_mtg),
     "sync_ygo": (24 * H, sync_ygo),
     "reconcile": (24 * H, reconcile_report),
+    "push_supabase": (H, push_supabase),
 }
 
 
