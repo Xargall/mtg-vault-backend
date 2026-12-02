@@ -40,6 +40,8 @@ def me(request):
         request.user.user_metadata = metadata
         request.user.save(update_fields=["user_metadata"])
     return Response({"id": str(request.user.id), "email": request.user.email, "user_metadata": request.user.user_metadata,
+                     "created_at": request.user.created_at.isoformat(), "provider": request.user.provider,
+                     "is_anonymous": request.user.is_guest,
                      "is_invited": InvitedUser.objects.filter(user=request.user).exists()})
 
 

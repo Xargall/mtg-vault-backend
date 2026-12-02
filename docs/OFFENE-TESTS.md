@@ -11,9 +11,10 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 - [ ] Gemini-Throttle (30/min) und Bildgrößenlimit unter realer Last
 
 ## Auth (Phase 9)
+- [ ] Google-Login im Django-Modus (Google Identity Services, `environment.googleClientId`, Einladungs-Token-Fluss) und im Supabase-Modus (unverändert)
 - [ ] Google-Login end-to-end (braucht `GOOGLE_CLIENT_ID` + erlaubte Origins im Google-Cloud-Projekt)
 - [ ] Passwort-Reset / E-Mail-Bestätigung (braucht SMTP, existiert noch nicht)
-- [ ] Browser-Test mit dem Angular-Django-Client (sobald Phase 14 den Client liefert): Login, Refresh im Hintergrund, Logout, Einladungscode
+- [ ] Browser-Test mit dem Angular-Django-Client: Login (Passwort/Gast), Refresh im Hintergrund, zwei Tabs gleichzeitig (Refresh-Rotation), Logout, Einladungscode, Konto löschen
 
 ## Daten / Sync (Phasen 5–8, 11)
 - [ ] Live-Abgleich der Schreib-Verträge gegen echte Daten (Phase 14)

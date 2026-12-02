@@ -77,9 +77,15 @@ def session_for(user: User, family: uuid.UUID | None = None) -> dict:
     return {
         "access_token": issue_access_token(user), "refresh_token": _new_refresh(user, family or uuid.uuid4()),
         "token_type": "bearer", "expires_in": settings.ACCESS_TOKEN_TTL,
-        "user": {"id": str(user.id), "email": user.email, "is_anonymous": user.is_guest, "provider": user.provider,
-                 "user_metadata": user.user_metadata},
+        "user": public_user(user),
     }
+
+
+def public_user(user: User) -> dict:
+    """Nutzerform wie supabase-js (`user.app_metadata.provider`, `created_at` für den Gast-Ablauf)."""
+    return {"id": str(user.id), "email": user.email, "is_anonymous": user.is_guest, "provider": user.provider,
+            "created_at": user.created_at.isoformat(), "app_metadata": {"provider": user.provider},
+            "user_metadata": user.user_metadata}
 
 
 def rotate(raw: str) -> dict:

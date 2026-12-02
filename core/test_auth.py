@@ -224,3 +224,11 @@ def test_google_rejects_unverified_email_bad_token_and_missing_config():
         assert post("/auth/google/", {"id_token": "x"}).status_code == 401
     with override_settings(GOOGLE_CLIENT_ID=""):
         assert post("/auth/google/", {"id_token": "x"}).status_code == 503
+
+
+def test_session_user_has_supabase_like_fields(client):
+    r = client.post("/auth/guest/")
+    user = r.json()["user"]
+    assert user["app_metadata"] == {"provider": "anonymous"} and user["created_at"] and user["is_anonymous"] is True
+    me = client.get("/me/", HTTP_AUTHORIZATION="Bearer " + r.json()["access_token"]).json()
+    assert me["created_at"] == user["created_at"] and me["is_anonymous"] is True
