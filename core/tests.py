@@ -51,3 +51,47 @@ def test_secret_roundtrip_is_encrypted(user):
     s.set_value("AIza-key")
     s.save()
     assert "AIza" not in s.encrypted_value and s.get_value() == "AIza-key"
+
+
+# --- Phase 2: Supabase-JWT-Auth -------------------------------------------
+import time
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from core import authentication
+
+from django.conf import settings as dj_settings
+
+ISS = f"{dj_settings.SUPABASE_URL}/auth/v1"  # unabhängig davon, ob .env oder conftest die URL liefert
+UID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture
+def keys(monkeypatch, db):
+    good, other = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    monkeypatch.setattr(authentication, "get_signing_key", lambda token: good.public_key())
+    return good, other
+
+
+def make_token(key, **over):
+    claims = {"sub": UID, "aud": "authenticated", "iss": ISS, "exp": int(time.time()) + 60,
+              "email": "j@example.com", "app_metadata": {"provider": "google"}, **over}
+    return jwt.encode(claims, key, algorithm="ES256")
+
+
+def test_valid_token_creates_user(client, keys):
+    r = client.get("/me/", HTTP_AUTHORIZATION=f"Bearer {make_token(keys[0])}")
+    assert r.status_code == 200, r.content
+    assert r.json()["id"] == UID
+    assert User.objects.get(id=UID).provider == "google"
+
+
+@pytest.mark.parametrize("over", [{"exp": 1}, {"aud": "x"}, {"iss": "https://evil/auth/v1"}, {"is_anonymous": True}])
+def test_bad_claims_rejected(client, keys, over):
+    assert client.get("/me/", HTTP_AUTHORIZATION=f"Bearer {make_token(keys[0], **over)}").status_code == 401
+
+
+def test_foreign_key_and_missing_token_rejected(client, keys):
+    assert client.get("/me/", HTTP_AUTHORIZATION=f"Bearer {make_token(keys[1])}").status_code == 401
+    assert client.get("/me/").status_code == 401
