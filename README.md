@@ -72,6 +72,11 @@ Verlorene `FERNET_KEY`/`AUTH_SIGNING_KEY` machen gespeicherte Secrets bzw. ausge
 | `MOXFIELD_USER_AGENT` | nein | Von Moxfield gewährter User-Agent, **geheim** |
 | `GEMINI_API_KEY` | nein | Geteilter Fallback-Key für die Kartenerkennung |
 | `SCHEDULER_JOBS` | nein | Kommagetrennte Job-Namen; leer = alle (siehe „Scheduler“) |
+| `NUM_PROXIES` | nein | Anzahl vorgeschalteter Proxys (Standard `0`; hinter einem Tunnel/Reverse Proxy `1`) – sonst zählen Rate-Limits die Proxy-IP |
+| `BEHIND_TLS_PROXY` | nein | `true` hinter HTTPS-Proxy: sichere Cookies, HSTS, `X-Forwarded-Proto` |
+| `CSRF_TRUSTED_ORIGINS` | nein | Nur mit Admin/Proxy nötig, z. B. `https://api.example.com` |
+| `ENABLE_ADMIN` | nein | Django-Admin unter `/admin/` (Standard: nur bei `DJANGO_DEBUG=true`) |
+| `BACKUP_PATH` | nein | Host-Ordner für Backups (Windows `C:\\backups`, Linux `/srv/mtg-backups`) statt Docker-Volume |
 | `GUEST_MAX_AGE_HOURS` | nein | Lebensdauer von Gast-Konten, Standard `24` |
 | `BACKUP_KEEP` | nein | Anzahl behaltener DB-Backups, Standard `7` |
 | `WEB_PORT` | nein | Host-Port (Standard `8000`) |
@@ -110,6 +115,8 @@ Aufruf immer als `docker compose run --rm web python manage.py <befehl>`:
 | `reconcile` | Abgleich Supabase ↔ Django, meldet Abweichungen |
 | `sync_cards` | Kartendaten-Spiegel aktualisieren (benötigt `-e SUPABASE_PAT=…`, nie committen) |
 | `generate_auth_key` | Signierschlüssel erzeugen |
+| `snapshot [--output datei] [--compare datei]` | Prüfsummen aller Nutzerdaten und Avatare erzeugen bzw. gegen einen früheren Stand vergleichen |
+| `restore_backup --yes [--file …]` | Backup einspielen (überschreibt die Datenbank!) |
 | `run_job <name>` | Einen Scheduler-Job sofort ausführen |
 | `run_scheduler [--once]` | Scheduler starten (läuft in Compose als Dienst `scheduler`) |
 
@@ -134,6 +141,21 @@ Status ansehen: `docker compose logs scheduler`. Einzelnen Job testen: `docker c
 Backups liegen im Volume `backups` (`mtgvault-JJJJMMTT-HHMMSS.dump` für die Datenbank, `mtgvault-media-….tar.gz` für Avatare; nur für den Besitzer lesbar). Avatare zurückspielen: Archiv in das `media`-Volume nach `/app/media` entpacken. Sie enthalten Konten und
 verschlüsselte Secrets, aber **nicht** die Karten-Tabellen – diese nach dem Restore neu laden (`run_job sync_mtg`, `run_job sync_ygo`).
 Backups regelmäßig auch auf ein anderes Medium kopieren, ein Volume auf demselben Gerät ist kein Schutz gegen Geräteausfall.
+
+## Umzug auf einen anderen Rechner / ein NAS
+
+Getestet mit einem frischen Compose-Projekt (4.608 Datensätze und Avatare identisch). Ablauf, in allen Shells gleich:
+
+1. **Alt:** `docker compose exec web python manage.py snapshot --output /backups/snapshot.json`, dann `docker compose exec scheduler python manage.py run_job backup_db`.
+2. **Neu:** Repo klonen und die **identische `.env` mitnehmen** – `FERNET_KEY` (sonst sind gespeicherte Secrets unlesbar) und `AUTH_SIGNING_KEY` (sonst werden alle Tokens ungültig). Optional `BACKUP_PATH` auf einen Ordner setzen.
+3. Die Dateien `mtgvault-*.dump`, `mtgvault-media-*.tar.gz` und `snapshot.json` in den Backup-Ordner bzw. das Volume `backups` des neuen Systems kopieren.
+4. `docker compose up -d db`, dann `docker compose run --rm web python manage.py restore_backup --yes`.
+5. Prüfen: `docker compose run --rm web python manage.py snapshot --compare /backups/snapshot.json` meldet „Identisch“.
+6. `docker compose up -d`, danach Karten neu laden: `docker compose exec scheduler python manage.py run_job sync_mtg` und `… run_job sync_ygo` (die Karten-Tabellen sind nicht im Backup).
+
+## Betrieb hinter einem Proxy
+
+Für Caddy, Cloudflare Tunnel o. Ä.: `NUM_PROXIES=1`, `BEHIND_TLS_PROXY=true`, `DJANGO_ALLOWED_HOSTS` und `CORS_ALLOWED_ORIGINS` auf die echten Adressen setzen. Mit `DJANGO_DEBUG=false` startet das Backend nur mit einem starken `DJANGO_SECRET_KEY` (mind. 32 Zeichen). Die Container laufen ohne Root-Rechte und haben Healthchecks; die Datenbank ist nicht nach außen veröffentlicht.
 
 ## Windows-Hinweise
 

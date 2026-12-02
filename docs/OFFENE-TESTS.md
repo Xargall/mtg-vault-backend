@@ -29,7 +29,8 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 - [ ] Read-Failover mit blockiertem Supabase unter echten Bedingungen (NAS, HTTPS)
 - [ ] Umkehrung Django → Supabase-Spiegel mit schreibfähigem Credential; Richtungswechsel des Failovers
 - [ ] `ACCEPT_SUPABASE_TOKENS=false`: alte Tokens werden abgelehnt, eigene funktionieren
-- [ ] Backup/Restore der Django-DB (Dump einspielen auf frischer Instanz)
+- [ ] Umzugs-Probelauf auf dem echten Ziel (NAS/anderer Rechner, andere CPU-Architektur?) wiederholen; Windows/macOS-Docker-Desktop-Bind-Mount für `BACKUP_PATH` prüfen (Rechte uid 1000)
+- [ ] Restore mit echtem, vollständigem Datenbestand mehrerer Nutzer (bisher 1 Nutzer + Gast)
 - [ ] Erreichbarkeit von unterwegs (Tunnel/VPN/Portfreigabe, noch nicht entschieden), CORS, `NUM_PROXIES`
 
 ## README / Plattformen

@@ -2,12 +2,16 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(DJANGO_DEBUG=(bool, False))
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure")
 DEBUG = env("DJANGO_DEBUG")
+SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure" if DEBUG else "")
+# Im Betrieb nie mit Platzhalter/kurzem Schlüssel starten (er signiert Sessions und CSRF-Tokens).
+if not DEBUG and (len(SECRET_KEY) < 32 or SECRET_KEY in ("change-me", "dev-insecure")):
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY fehlt oder ist zu schwach (mind. 32 Zeichen) - siehe README, Abschnitt Schlüssel erzeugen")
 
 # Pflicht aus der Umgebung - kein Default im Repo.
 FERNET_KEY = env("FERNET_KEY")
@@ -30,6 +34,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -81,10 +86,20 @@ ACCEPT_SUPABASE_TOKENS = env.bool("ACCEPT_SUPABASE_TOKENS", default=True)  # nac
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
+# --- Betrieb hinter einem TLS-Proxy (Caddy, Cloudflare Tunnel, ...) ---
+NUM_PROXIES = env.int("NUM_PROXIES", default=0)  # 0 = nur die direkte Verbindung zählt (X-Forwarded-For wird ignoriert); hinter 1 Proxy: 1
+ENABLE_ADMIN = env.bool("ENABLE_ADMIN", default=DEBUG)  # Django-Admin ist im Betrieb aus, solange nicht ausdrücklich gewünscht
+if env.bool("BEHIND_TLS_PROXY", default=False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = env.int("HSTS_SECONDS", default=3600)  # erst nach erfolgreichem Test hochsetzen (z. B. 31536000)
+    CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+
 REST_FRAMEWORK = {
+    "NUM_PROXIES": NUM_PROXIES,
     "DEFAULT_PAGINATION_CLASS": "core.pagination.DefaultPagination",
     "DEFAULT_AUTHENTICATION_CLASSES": ["core.authentication.SupabaseJWTAuthentication"],
-    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour", "gemini": "30/min"},  # hinter Proxy: NUM_PROXIES setzen, sonst zählt die Proxy-IP
+    "DEFAULT_THROTTLE_RATES": {"invite_verify": "10/min", "auth": "20/min", "auth_guest": "20/hour", "gemini": "30/min"},
     "COERCE_DECIMAL_TO_STRING": False,  # wie PostgREST: Zahlen als JSON-Zahlen
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }

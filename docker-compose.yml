@@ -6,6 +6,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-mtgvault}
       POSTGRES_USER: ${POSTGRES_USER:-mtgvault}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,8 +23,16 @@ services:
         condition: service_healthy
     ports:
       - "${WEB_PORT:-8000}:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     volumes:
       - media:/app/media
+      - ${BACKUP_PATH:-backups}:/backups
     command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 3 --threads 4 --timeout 120"
   scheduler:
     build: .
@@ -33,9 +42,9 @@ services:
       BACKUP_DIR: /backups
     depends_on:
       web:
-        condition: service_started
+        condition: service_healthy
     volumes:
-      - backups:/backups
+      - ${BACKUP_PATH:-backups}:/backups
       - media:/app/media:ro
     restart: unless-stopped
     command: python manage.py run_scheduler

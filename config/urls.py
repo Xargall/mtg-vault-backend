@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
@@ -18,7 +19,6 @@ router.register("ygoprodeck-cards", card_views.YgoCardViewSet)
 router.register("ygoprodeck-print-codes", card_views.YgoPrintCodeViewSet)
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
     path("health/", health),
     path("api/invites/verify/", invite_verify),
     path("api/invites/redeem/", invite_redeem),
@@ -49,3 +49,6 @@ urlpatterns = [
     path("api/proxy/scryfall/<path:path>", proxies.scryfall),
     path("api/", include(router.urls)),
 ]
+
+if settings.ENABLE_ADMIN:
+    urlpatterns.insert(0, path("admin/", admin.site.urls))
