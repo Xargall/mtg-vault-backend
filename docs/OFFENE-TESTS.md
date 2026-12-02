@@ -26,6 +26,11 @@ Gesammelt 2026-12-02. Abhaken, wenn erledigt; neue Punkte hier ergänzen.
 - [ ] Gemini-Key im Backup: erst nach erneutem Speichern vorhanden, Wiederherstellung prüfen
 - [ ] Avatare im Browser über die echte App: Upload, Anzeige per `<img>` (CORS/Origin, HTTPS), Cache-Busting mit `?v=`; Restore des Media-Archivs; Test-Avatar `avatar.jpg` im Supabase-Bucket entfernen (Nutzer)
 
+## Frontend im Django-Modus (14b)
+- [ ] Über die Oberfläche (nicht nur Demo-Seed): Karte hinzufügen/Menge ändern/Undo, Deck löschen mit und ohne Karten zurückgeben (reduceQuantities), Deck-Freigabe, Wunschliste bearbeiten/löschen, Deck-Import und Empfehlungen
+- [ ] Große Bestände: Sammlung >1000 Zeilen (Seitenweise Abfrage), Deck mit >40 Karten-IDs beim Löschen/Freigeben (Teilanfragen)
+- [ ] Zwei Tabs gleichzeitig angemeldet (Refresh-Rotation), Neustart des Backends bei offener App
+
 ## Failover / Cutover (Phase 13–14)
 - [ ] Read-Failover mit blockiertem Supabase unter echten Bedingungen (NAS, HTTPS)
 - [ ] Umkehrung Django → Supabase-Spiegel mit schreibfähigem Credential; Richtungswechsel des Failovers
